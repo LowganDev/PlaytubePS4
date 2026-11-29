@@ -73,7 +73,7 @@ void NavTab::draw(NVGcontext* vg) const {
     }
 }
 
-NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row) {
+NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(current) {
     width = ui::SizeSpec::fill();
     crossAlign = ui::CrossAlign::Center;
     gap = ui::theme().spacingS;
@@ -188,6 +188,29 @@ void openTab(AppSession& session, Tab tab) {
     if (ui::Application* app = ui::Application::current()) {
         app->replace(makeTab(session, tab));
     }
+}
+
+void bindTabKeys(ui::View& screen, AppSession& session, Tab current) {
+    static constexpr Tab kOrder[] = {Tab::Home, Tab::Search, Tab::Subscriptions, Tab::Library, Tab::Settings};
+    static constexpr int kCount = 5;
+    int index = 0;
+    for (int i = 0; i < kCount; ++i) {
+        if (kOrder[i] == current) {
+            index = i;
+        }
+    }
+    AppSession* shared = &session;
+    const auto go = [shared, index](int step) {
+        const int next = index + step;
+        if (next < 0 || next >= kCount) {
+            return true;  // the first or the last tab: the key is still the tabs'
+        }
+        openTab(*shared, kOrder[next]);
+        return true;
+    };
+    // one hint for the pair (the label on R1 only)
+    screen.bind(platform::Action::L1, "", [go] { return go(-1); });
+    screen.bind(platform::Action::R1, ui::tr("shell.tabs_hint"), [go] { return go(1); });
 }
 
 namespace {

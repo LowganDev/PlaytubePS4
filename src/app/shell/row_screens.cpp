@@ -36,6 +36,7 @@ public:
         auto* bar = column_->add<NavBar>(session_, tab);
         scroll_->setHeader(bar);
         setStart(bar->currentTab());
+        bindTabKeys(*this, session_, tab);
         rows_ = column_->add<ui::Box>(ui::Axis::Column);
         rows_->width = ui::SizeSpec::fill();
         rows_->gap = ui::theme().rowGap;

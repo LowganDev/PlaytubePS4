@@ -47,6 +47,7 @@
   "shell.tab.subscriptions": "Kênh đăng ký",
   "shell.tab.library": "Thư viện",
   "shell.tab.settings": "Cài đặt",
+  "shell.tabs_hint": "Thẻ",
   "settings.licenses.intro": "Playtube là phần mềm tự do theo giấy phép GNU GPL v3. Ứng dụng được xây dựng từ các thành phần dưới đây, mỗi thành phần có giấy phép riêng.",
   "video.live": "TRỰC TIẾP",
   "video.channel": "Kênh",

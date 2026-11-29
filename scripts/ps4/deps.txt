@@ -3,7 +3,7 @@
 # published as the "deps" release of the repository. Bump a line here when its recipe changes.
 musl-1.5-3
 mbedtls-3.6.7-2
-sdl2-2.0.18-20
+sdl2-2.0.18-21
 libcurl-8.22.0-3
 dav1d-1.5.4-1
 freetype-2.13.3-1

@@ -47,6 +47,7 @@
   "shell.tab.subscriptions": "订阅",
   "shell.tab.library": "媒体库",
   "shell.tab.settings": "设置",
+  "shell.tabs_hint": "标签页",
   "settings.licenses.intro": "Playtube 是基于 GNU GPL v3 的自由软件，使用了以下组件，每个组件都有各自的许可。",
   "video.live": "直播",
   "video.channel": "频道",

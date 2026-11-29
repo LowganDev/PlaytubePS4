@@ -137,6 +137,7 @@ public:
         content->gap = ui::theme().spacingM;
         ui::Box* column = content.get();
         column->add<NavBar>(session_, Tab::Settings);
+        bindTabKeys(*this, session_, Tab::Settings);
         banner_ = column->add<UpdateBanner>([this] { pressUpdate(); });
         banner_->margin = {ui::theme().spacingS, 0, 0, 0};
 

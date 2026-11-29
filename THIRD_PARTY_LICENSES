@@ -10,7 +10,7 @@ come from the pacbrew PS4 repository built from the same upstream releases.
 SDL2 (PacBrew PS4 port; system SDL2 on Linux) 2.0.18 — zlib licence (sdl2.txt)
   Copyright (C) 1997-2021 Sam Lantinga. https://github.com/PacBrew/SDL
   PS4 patches in scripts/ps4/SDL2: sdl2.patch by dragonflylee (https://github.com/dragonflylee), zlib licence;
-  sdl2-multichannel.patch by the Playtube authors.
+  sdl2-multichannel.patch and the 1920x1080 set-up on every console (PKGBUILD, step 6) by the Playtube authors.
 
 NanoVG and fontstash — zlib licence (nanovg.txt)
   Copyright (c) 2013 Mikko Mononen. https://github.com/memononen/nanovg

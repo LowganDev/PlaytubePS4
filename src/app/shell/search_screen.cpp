@@ -41,6 +41,7 @@ public:
         column_->padding.bottom = 0;
         column_->gap = ui::theme().spacingL;
         column_->add<NavBar>(session_, Tab::Search);
+        bindTabKeys(*this, session_, Tab::Search);
         platform::TextInputRequest request;
         request.title = ui::tr("shell.search.title");
         request.maxLength = 200;

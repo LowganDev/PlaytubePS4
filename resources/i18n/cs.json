@@ -47,6 +47,7 @@
   "shell.tab.subscriptions": "Odběry",
   "shell.tab.library": "Knihovna",
   "shell.tab.settings": "Nastavení",
+  "shell.tabs_hint": "Karty",
   "settings.licenses.intro": "Playtube je svobodný software pod licencí GNU GPL v3. Používá níže uvedené komponenty, každou pod vlastní licencí.",
   "video.live": "ŽIVĚ",
   "video.channel": "Kanál",

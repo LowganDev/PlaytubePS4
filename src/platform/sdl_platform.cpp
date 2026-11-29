@@ -94,6 +94,17 @@ bool init(const Config& config) {
         return false;
     }
     SDL_GL_MakeCurrent(gWindow, gContext);
+    {  // what the console gives, for a picture that does not fill the screen
+        SDL_DisplayMode mode;
+        SDL_zero(mode);
+        SDL_GetCurrentDisplayMode(0, &mode);
+        int windowWidth = 0;
+        int windowHeight = 0;
+        SDL_GetWindowSize(gWindow, &windowWidth, &windowHeight);
+        const Size drawable = drawableSize();
+        PF_LOG_INFO("display: mode %dx%d, window %dx%d, drawable %dx%d", mode.w, mode.h, windowWidth, windowHeight,
+                    drawable.width, drawable.height);
+    }
     SDL_GL_SetSwapInterval(1);
     SDL_StopTextInput();  // desktop SDL starts with text input on
     backend::postInit();

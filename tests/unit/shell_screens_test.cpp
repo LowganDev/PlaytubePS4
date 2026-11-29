@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "support/files.hpp"
 #include "support/shell_harness.hpp"
 #include "ui/application.hpp"
+#include "ui/hints.hpp"
 #include "ui/i18n.hpp"
 #include "ui/label.hpp"
 #include "ui/theme.hpp"
@@ -127,6 +129,60 @@ TEST_CASE("settings are saved and read back by a new session; pictures are fetch
     CHECK_FALSE(session.fetchImage("http://example.com/a.jpg", {}).ok());
     app::AppSession noFile(testHttp());
     CHECK_FALSE(noFile.saveSettings());
+}
+
+TEST_CASE("L1 and R1 go to the previous and the next tab, from anywhere on a tab screen; no further at the ends") {
+    Shell shell;
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Home));
+    shell.frames(10);
+    const auto tab = [&shell] {  // the tab of the navigation bar of the screen shown
+        app::Tab found = app::Tab::Home;
+        int bars = 0;
+        std::function<void(ui::View&)> walk = [&](ui::View& view) {
+            if (auto* bar = dynamic_cast<app::NavBar*>(&view)) {
+                found = bar->tab();
+                ++bars;
+            }
+            for (const auto& child : view.children()) {
+                walk(*child);
+            }
+        };
+        walk(*shell.application->top());
+        REQUIRE(bars == 1);
+        return found;
+    };
+    const auto step = [&shell](Action action) {
+        shell.press(action);
+        shell.frames(10);
+    };
+    REQUIRE(tab() == app::Tab::Home);
+    bool hinted = false;
+    for (const ui::HintItem& item : ui::hintItems(shell.application->focus().actionChain(), true, false)) {
+        hinted = hinted || (item.label == "Tabs" && item.glyphs.size() == 2 && item.glyphs[0] == Action::L1 &&
+                            item.glyphs[1] == Action::R1);
+    }
+    CHECK(hinted);  // one hint for the pair
+    ui::Screen* home = shell.application->top();
+    step(Action::L1);  // the first tab: nothing before it
+    CHECK(shell.application->top() == home);
+    step(Action::R1);
+    CHECK(tab() == app::Tab::Search);
+    CHECK(shell.application->depth() == 1);
+    step(Action::R1);
+    CHECK(tab() == app::Tab::Subscriptions);
+    step(Action::R1);
+    CHECK(tab() == app::Tab::Library);
+    step(Action::R1);
+    CHECK(tab() == app::Tab::Settings);
+    ui::Screen* settings = shell.application->top();
+    step(Action::R1);  // the last tab: nothing after it
+    CHECK(shell.application->top() == settings);
+    step(Action::L1);
+    CHECK(tab() == app::Tab::Library);
+    step(Action::L1);
+    step(Action::L1);
+    step(Action::L1);
+    CHECK(tab() == app::Tab::Home);
 }
 
 TEST_CASE("a tab opens with the focus on its own tab") {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1 (2026-11-29)
+
+- L1 and R1 switch between the tabs.
+- Fixed: on a PS4 Pro, Playtube filled only a quarter of the screen.
+
 ## 1.2.0 (2026-11-21)
 
 - The player is tidier: one row of round icons under the progress bar, the settings (quality, speed, volume,

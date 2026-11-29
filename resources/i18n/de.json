@@ -47,6 +47,7 @@
   "shell.tab.subscriptions": "Abos",
   "shell.tab.library": "Mediathek",
   "shell.tab.settings": "Einstellungen",
+  "shell.tabs_hint": "Tabs",
   "settings.licenses.intro": "Playtube ist freie Software unter der GNU GPL v3. Es verwendet die folgenden Komponenten, jede unter ihrer eigenen Lizenz.",
   "video.live": "LIVE",
   "video.channel": "Kanal",

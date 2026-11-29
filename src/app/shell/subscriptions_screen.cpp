@@ -28,6 +28,7 @@ public:
         column_->gap = ui::theme().spacingL;
         auto* bar = column_->add<NavBar>(session_, Tab::Subscriptions);
         setStart(bar->currentTab());
+        bindTabKeys(*this, session_, Tab::Subscriptions);
         messages_ = column_->add<ui::Box>(ui::Axis::Column);
         if (!session_.account().signedIn()) {
             addSignInInvitation(*this, *messages_, ui::tr("subscriptions.signed_out"), Tab::Subscriptions);

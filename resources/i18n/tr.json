@@ -47,6 +47,7 @@
   "shell.tab.subscriptions": "Abonelikler",
   "shell.tab.library": "Kitaplık",
   "shell.tab.settings": "Ayarlar",
+  "shell.tabs_hint": "Sekmeler",
   "settings.licenses.intro": "Playtube, GNU GPL v3 altında özgür bir yazılımdır. Her biri kendi lisansına sahip aşağıdaki bileşenlerle oluşturulmuştur.",
   "video.live": "CANLI",
   "video.channel": "Kanal",

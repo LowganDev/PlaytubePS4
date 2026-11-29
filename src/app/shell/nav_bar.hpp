@@ -50,11 +50,13 @@ private:
 class NavBar : public ui::Box {
 public:
     NavBar(AppSession& session, Tab current);
+    Tab tab() const { return tab_; }
     ui::View* currentTab() const { return current_; }
     // coming into the bar (Up from the content), the focus lands on the current tab
     ui::View* focusEntry() override { return current_ != nullptr ? current_ : ui::Box::focusEntry(); }
 
 private:
+    Tab tab_;
     ui::View* current_ = nullptr;
 };
 
@@ -73,5 +75,9 @@ private:
 
 // The tab's screen replaces the whole stack.
 void openTab(AppSession& session, Tab tab);
+
+// L1 / R1 on a tab screen: the previous / the next tab, from anywhere on it (no further at the ends). Bound on the
+// screen itself, so a view of it that has its own L1 / R1 keeps them.
+void bindTabKeys(ui::View& screen, AppSession& session, Tab current);
 
 }  // namespace playtube::app

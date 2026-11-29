@@ -47,6 +47,7 @@
   "shell.tab.subscriptions": "Subscrições",
   "shell.tab.library": "Biblioteca",
   "shell.tab.settings": "Definições",
+  "shell.tabs_hint": "Separadores",
   "settings.licenses.intro": "O Playtube é software livre sob a GNU GPL v3. É construído com os componentes abaixo, cada um com a sua própria licença.",
   "video.live": "AO VIVO",
   "video.channel": "Canal",

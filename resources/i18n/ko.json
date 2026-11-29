@@ -47,6 +47,7 @@
   "shell.tab.subscriptions": "구독",
   "shell.tab.library": "보관함",
   "shell.tab.settings": "설정",
+  "shell.tabs_hint": "탭",
   "settings.licenses.intro": "Playtube은 GNU GPL v3에 따른 자유 소프트웨어입니다. 아래 구성 요소로 만들어졌으며 각각 고유한 라이선스를 따릅니다.",
   "video.live": "실시간",
   "video.channel": "채널",

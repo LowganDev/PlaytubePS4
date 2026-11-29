@@ -2,7 +2,7 @@
 
 pkgname=ps4-openorbis-sdl2
 pkgver=2.0.18
-pkgrel=20
+pkgrel=21
 pkgdesc="A library for portable low-level access to video, audio, joysticks..."
 gitcommit=bf797a5315c7dbc0757d8ae7228e2dff1bf370cb
 arch=('any')
@@ -27,6 +27,10 @@ build() {
   patch -Np1 -i $srcdir/sdl2.patch
   # 5. Audio: 7.1 output (5.1 converted by SDL), stereo fallback
   patch -Np1 -i $srcdir/sdl2-multichannel.patch
+  # 6. 1920x1080 on every console: dragonflylee's patch sets a PS4 Pro up in 3840x2160, where the app's 1920x1080
+  #    window then fills a quarter of the screen; without that branch a Pro runs as the other consoles do
+  sed -i 's/sceKernelIsNeoMode()/0/' src/video/ps4/SDL_ps4piglet.c src/video/ps4/SDL_ps4video.c
+  grep -q "if (0)" src/video/ps4/SDL_ps4piglet.c && grep -q "if (0)" src/video/ps4/SDL_ps4video.c
 
   mkdir -p build && cd build
 

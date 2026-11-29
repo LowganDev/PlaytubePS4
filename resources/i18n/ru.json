@@ -47,6 +47,7 @@
   "shell.tab.subscriptions": "Подписки",
   "shell.tab.library": "Библиотека",
   "shell.tab.settings": "Настройки",
+  "shell.tabs_hint": "Вкладки",
   "settings.licenses.intro": "Playtube — свободная программа под лицензией GNU GPL v3. Она использует перечисленные ниже компоненты, каждый под своей лицензией.",
   "video.live": "В ЭФИРЕ",
   "video.channel": "Канал",
