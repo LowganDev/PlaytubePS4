@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2 (2026-11-30)
+
+- Fixed: on some firmware versions (reported on 6.72), Playtube showed in a quarter of the screen. The cause was not
+  the one 1.2.1 addressed: the console's own shaders do not list their inputs in the same order on every firmware,
+  and Playtube now checks that order at start.
+
 ## 1.2.1 (2026-11-29)
 
 - L1 and R1 switch between the tabs.

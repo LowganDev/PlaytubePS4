@@ -8,6 +8,7 @@
 #include <string>
 
 #include "core/log.hpp"
+#include "platform/quad_order.hpp"
 
 namespace playtube::platform::ps4 {
 
@@ -131,7 +132,83 @@ std::vector<GLint> attributeLocations(GLuint program) {
         }
     }
     std::sort(locations.begin(), locations.end());
+#ifdef PLAYTUBE_REVERSED_ATTRIBUTES
+    std::reverse(locations.begin(), locations.end());  // as a firmware whose shader lists them the other way round
+#endif
     return locations;
+}
+
+namespace {
+
+// programs whose second attribute takes the positions (findAttributeOrder)
+std::vector<GLuint>& positionsSecond() {
+    static std::vector<GLuint> programs;
+    return programs;
+}
+
+bool isPositionsSecond(GLuint program) {
+    const auto& programs = positionsSecond();
+    return std::find(programs.begin(), programs.end(), program) != programs.end();
+}
+
+std::uint32_t pixelAt(int x, int y) {
+    std::uint8_t p[4] = {};
+    glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
+    return (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
+           (static_cast<std::uint32_t>(p[2]) << 8) | p[3];
+}
+
+}  // namespace
+
+bool findAttributeOrder(GLuint program, int width, int height) {
+    // red, green / blue, white, top row first
+    const std::uint8_t texels[16] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+    glViewport(0, 0, width, height);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    auto& second = positionsSecond();
+    second.erase(std::remove(second.begin(), second.end(), program), second.end());
+    bool found = false;
+    for (int order = 0; order < 2 && !found; ++order) {
+        if (order == 1) {
+            second.push_back(program);
+        }
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        drawQuad(program, false, false);
+        glFinish();
+        // window coordinates have y up: the top quadrants are read at three quarters of the height
+        Quadrants read;
+        read.topLeft = pixelAt(width / 4, height * 3 / 4);
+        read.topRight = pixelAt(width * 3 / 4, height * 3 / 4);
+        read.bottomLeft = pixelAt(width / 4, height / 4);
+        read.bottomRight = pixelAt(width * 3 / 4, height / 4);
+        found = showsTestPicture(read);
+        PF_LOG_INFO("present: positions as the %s attribute: %08x %08x / %08x %08x%s", order == 0 ? "first" : "second",
+                    static_cast<unsigned>(read.topLeft), static_cast<unsigned>(read.topRight),
+                    static_cast<unsigned>(read.bottomLeft), static_cast<unsigned>(read.bottomRight),
+                    found ? ": kept" : "");
+    }
+    if (!found) {  // neither: as before
+        second.erase(std::remove(second.begin(), second.end(), program), second.end());
+    }
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDeleteTextures(1, &texture);
+    glGetError();
+    return found;
 }
 
 void setNeutralUniforms(GLuint program) {
@@ -195,7 +272,10 @@ void drawQuadAt(GLuint program, float left, float top, float right, float bottom
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
     glBufferData(GL_ARRAY_BUFFER, sizeof(data), data, GL_STREAM_DRAW);
     glUseProgram(program);
-    const std::vector<GLint> locations = attributeLocations(program);
+    std::vector<GLint> locations = attributeLocations(program);
+    if (locations.size() >= 2 && isPositionsSecond(program)) {
+        std::swap(locations[0], locations[1]);
+    }
     for (std::size_t i = 0; i < locations.size() && i < 2; ++i) {
         const auto location = static_cast<GLuint>(locations[i]);
         glEnableVertexAttribArray(location);

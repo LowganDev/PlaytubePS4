@@ -38,6 +38,13 @@ bool setup(Presenter& p, int width, int height) {
         return false;
     }
     ps4::setNeutralUniforms(p.program);
+    Size screen = drawableSize();
+    if (screen.width <= 0 || screen.height <= 0) {
+        screen = {width, height};
+    }
+    if (!ps4::findAttributeOrder(p.program, screen.width, screen.height)) {
+        PF_LOG_WARN("present: the test picture does not show whole with either attribute order");
+    }
     glGenTextures(1, &p.texture);
     glBindTexture(GL_TEXTURE_2D, p.texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
