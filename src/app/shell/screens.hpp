@@ -41,6 +41,15 @@ void openChannelOf(ShellScreen& screen, const youtube::Video& video);
 // Sign-in by code (pushed); `done` runs once signed in, after the screen closed.
 void openSignIn(AppSession& session, std::function<void()> done);
 
+// Just signed in, with channels followed on the console: asks whether to add them to the account's subscriptions
+// or to keep them on the console only (they stay there either way, found again after signing out). The console's
+// own history is never sent. Nothing shows when no channel is followed.
+void offerLocalSubscriptions(AppSession& session);
+// Subscribes the account to `channels`, one after the other (`pauseMs` apart); answers how many were added.
+// Blocking; stops at the first refusal that is not about one channel (signed out, no network).
+int addSubscriptions(AppSession& session, const std::vector<std::string>& channels, int pauseMs,
+                     const core::CancelToken& cancel = {});
+
 // Plays a video: the player screen is pushed.
 void openVideo(AppSession& session, const std::string& videoId);
 // The videos of a playlist, in order: plays queue[index], then the ones after it ("À suivre").
@@ -57,6 +66,10 @@ void openShorts(AppSession& session, Queue queue, std::size_t index);
 void openPlaylist(AppSession& session, const youtube::Video& playlist);
 // A channel's playlists (pushed).
 void openChannelPlaylists(AppSession& session, const std::string& channelId, const std::string& channelName);
+
+// The first-launch setup (also from the settings): language, account or none, home topics, a page of choices;
+// every step can be skipped. Finished or skipped: settings.setupDone is saved and the home replaces it.
+std::unique_ptr<ui::Screen> makeSetup(AppSession& session);
 
 // Accent colour, language, about.
 std::unique_ptr<ui::Screen> makeSettings(AppSession& session);

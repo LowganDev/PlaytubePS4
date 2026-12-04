@@ -18,6 +18,7 @@ enum class ErrorKind {
     NotFound,
     Server,
     Blocked,  // the service refuses this connection for now (YouTube's bot check)
+    AgeRestricted,  // YouTube gives this video to a signed-in account of confirmed age only
     BadResponse,
     UnsupportedServer,
     Cancelled,

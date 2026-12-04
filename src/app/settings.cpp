@@ -45,6 +45,8 @@ Settings loadSettings(const std::string& path) {
         return settings;
     }
     yyjson_val* root = doc->root();
+    // an install from before the first-launch setup has its settings already: it is not shown one
+    settings.setupDone = core::json::boolean(root, "setupDone", true);
     const std::string accent = core::json::string(root, "accent");
     if (knownAccent(accent)) {
         settings.accent = accent;
@@ -92,6 +94,9 @@ Settings loadSettings(const std::string& path) {
     settings.subtitleBackground = core::json::boolean(root, "subtitleBackground", false);
     settings.dislikes = core::json::boolean(root, "dislikes", true);
     settings.watchHistory = core::json::boolean(root, "watchHistory", true);
+    settings.localHistory = core::json::boolean(root, "localHistory", true);
+    settings.crashReports = core::json::boolean(root, "crashReports", true);
+    settings.crashSeen = std::max<std::int64_t>(0, core::json::integer(root, "crashSeen", 0));
     settings.shorts = core::json::boolean(root, "shorts", true);
     settings.dearrow = core::json::boolean(root, "dearrow", false);
     if (core::json::string(root, "logo") == "youtube") {
@@ -134,6 +139,10 @@ bool saveSettings(const std::string& path, const Settings& settings) {
     writer.key("subtitleBackground").value(settings.subtitleBackground);
     writer.key("dislikes").value(settings.dislikes);
     writer.key("watchHistory").value(settings.watchHistory);
+    writer.key("setupDone").value(settings.setupDone);
+    writer.key("localHistory").value(settings.localHistory);
+    writer.key("crashReports").value(settings.crashReports);
+    writer.key("crashSeen").value(settings.crashSeen);
     writer.key("shorts").value(settings.shorts);
     writer.key("dearrow").value(settings.dearrow);
     writer.key("logo").value(settings.logo);

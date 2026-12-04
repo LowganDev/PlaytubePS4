@@ -211,4 +211,18 @@ std::string withoutEmoji(std::string_view text) {
     return out;
 }
 
+std::string cleanUtf8(std::string_view text, std::size_t maxBytes) {
+    std::string out;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::string one;
+        appendCodePoint(one, nextCodePoint(text, pos));
+        if (out.size() + one.size() > maxBytes) {
+            break;
+        }
+        out += one;
+    }
+    return out;
+}
+
 }  // namespace playtube::core

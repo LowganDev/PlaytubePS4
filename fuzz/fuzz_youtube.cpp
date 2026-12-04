@@ -2,12 +2,15 @@
 #include <cstdint>
 #include <string_view>
 
+#include "youtube/feed.hpp"
 #include "youtube/links.hpp"
 #include "youtube/parse.hpp"
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     using namespace playtube::youtube;
     const std::string_view text(reinterpret_cast<const char*>(data), size);
+    (void)parseChannelFeed(text);
+    (void)parseFeedTime(text);
     (void)parseSearch(text);
     (void)parseChannel(text);
     (void)parseChannelMore(text);

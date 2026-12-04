@@ -41,12 +41,15 @@ bool parseLevel(const char* text, playtube::log::Level& out) {
 int main(int argc, char** argv) {
     playtube::core::bootMark("main");
     playtube::core::ignoreBrokenPipes();
+    playtube::core::recordCrashes();
     playtube::app::Options options;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool hasValue = i + 1 < argc;
         if (arg == "--hidden") {
             options.hidden = true;
+        } else if (arg == "--first-launch") {
+            options.firstLaunch = true;
         } else if (arg == "--frames" && hasValue) {
             options.maxFrames = std::atoi(argv[++i]);
         } else if (arg == "--data-dir" && hasValue) {

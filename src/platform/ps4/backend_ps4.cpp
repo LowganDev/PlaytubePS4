@@ -6,6 +6,8 @@
 #include <orbis/SystemService.h>
 
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 #include "core/log.hpp"
 #include "core/version.hpp"
@@ -32,6 +34,21 @@ void postInit() {
 }
 
 std::string defaultDataDir() { return std::string("/data/") + core::appFolder(); }
+
+std::string firmwareVersion() {
+    OrbisKernelSwVersion version;
+    std::memset(&version, 0, sizeof version);
+    version.Size = sizeof version;
+    if (sceKernelGetSystemSwVersion(&version) < 0 || version.Version == 0) {
+        return {};
+    }
+    char text[16];  // 0x13520001 is 13.52
+    std::snprintf(text, sizeof(text), "%x.%02x", static_cast<unsigned>(version.Version >> 24),
+                  static_cast<unsigned>((version.Version >> 16) & 0xFF));
+    return text;
+}
+
+bool proMode() { return sceKernelIsNeoMode() != 0; }
 
 std::string systemLanguage() {
     int32_t id = 1;

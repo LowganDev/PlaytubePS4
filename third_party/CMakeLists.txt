@@ -36,3 +36,6 @@ if(NOT PLATFORM_PS4)
     target_compile_definitions(httplib INTERFACE CPPHTTPLIB_OPENSSL_SUPPORT)
     target_link_libraries(httplib INTERFACE PkgConfig::OPENSSL)
 endif()
+
+add_library(qrcodegen STATIC qrcodegen/qrcodegen.cpp)
+target_include_directories(qrcodegen SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/qrcodegen)

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0 (2026-12-04)
+
+- Playtube without a Google account: follow channels, see their latest videos in the Subscriptions tab and keep a
+  history, all of it on the console only. When you sign in later, Playtube offers to add those channels to your
+  account. The history on the console can be turned off or cleared in the settings.
+- A setup at the first launch: the language, a Google account or a local one, the topics of the home and a few
+  preferences. It can be skipped, and run again from the settings.
+- The left stick moves in the menus and seeks in the player, like the arrows.
+- After a crash, Playtube offers to report it at its next start: a QR code opens a ready-made report on GitHub with
+  the crash's details, nothing is sent without you. It can be turned off in the settings.
+- A video that was playing when the console went to a game or to rest mode starts again when you come back.
+- An age-restricted video now says so: YouTube only gives them to a signed-in account whose age is confirmed, and
+  Playtube cannot play them.
+- Fixed: in a dialog, two buttons with long labels could go past its edge.
+- Known limit: without an account, the Subscriptions tab also lists the channels' Shorts (YouTube's public feed
+  does not tell them apart).
+
 ## 1.2.2 (2026-11-30)
 
 - Fixed: on some firmware versions (reported on 6.72), Playtube showed in a quarter of the screen. The cause was not

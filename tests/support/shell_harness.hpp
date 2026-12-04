@@ -142,7 +142,8 @@ inline bool showsSomewhere(ui::Application& app, const std::string& part) {
     return false;
 }
 
-// the visible button, tab, value row or player setting whose first label is `text`, or the round icon named `text`
+// the visible button, tab, value row, player setting or setup card whose first label is `text`, or the round icon
+// named `text`
 inline ui::View* findPressable(ui::View& view, const std::string& text) {
     if (!view.visible) {
         return nullptr;
@@ -151,7 +152,8 @@ inline ui::View* findPressable(ui::View& view, const std::string& text) {
         return icon->label() == text ? &view : nullptr;
     }
     if (dynamic_cast<ui::Button*>(&view) != nullptr || dynamic_cast<ui::ValueRow*>(&view) != nullptr ||
-        dynamic_cast<app::NavTab*>(&view) != nullptr || dynamic_cast<app::PlayerSettingLine*>(&view) != nullptr) {
+        dynamic_cast<app::NavTab*>(&view) != nullptr || dynamic_cast<app::PlayerSettingLine*>(&view) != nullptr ||
+        (view.focusable && view.name == "choice card")) {  // (the setup's cards)
         std::vector<std::string> labels;
         texts(view, labels);
         if (!labels.empty() && labels.front() == text) {

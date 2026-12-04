@@ -97,6 +97,11 @@ DeArrow — when its setting is on (off by default), the titles and thumbnails c
 Return YouTube Dislike — the dislike counts come from its API (https://returnyoutubedislike.com), an estimate made
   by the Return YouTube Dislike project.
 
+QR Code generator library (C++) 1.8.0 — MIT licence (qrcodegen.txt)
+  Copyright (c) Project Nayuki. https://www.nayuki.io/page/qr-code-generator-library
+  third_party/qrcodegen, unmodified, from https://github.com/nayuki/QR-Code-generator at tag v1.8.0
+  (720f62bddb7226106071d4728c292cb1df519ceb).
+
 == Linux build only (not in the package) ==
 
 OpenSSL libcrypto (the system's, for certificate fingerprints) — Apache License 2.0. https://openssl.org

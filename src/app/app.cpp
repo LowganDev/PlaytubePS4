@@ -14,6 +14,7 @@
 #include "app/profiles.hpp"
 #include "app/settings.hpp"
 #include "app/shell/cards.hpp"
+#include "app/shell/crash_dialog.hpp"
 #include "app/shell/nav_bar.hpp"
 #include "app/shell/screens.hpp"
 #include "app/shell/screensaver.hpp"
@@ -22,6 +23,7 @@
 #include "app/update.hpp"
 #include "core/boot_trace.hpp"
 #include "core/data_dir.hpp"
+#include "core/file_io.hpp"
 #include "core/task.hpp"
 #include "core/version.hpp"
 #include "net/http.hpp"
@@ -282,10 +284,32 @@ int run(const Options& options) {
         const auto settingsPath = core::dataPath("settings.json");
         const std::string consoleUser = platform::consoleUserId();  // each PS4 account has its own sign-in
         const auto accountPath = profileFile(consoleUser, "account.json");
+        // an install from before the first-launch setup may have no settings.json (nothing was ever changed) but it
+        // has a sign-in or videos left unfinished: it is not a new install
+        std::string unused;
+        const bool usedBefore =
+            (accountPath && core::readSmallFile(*accountPath, 1u << 20, unused) == core::ReadStatus::Ok) ||
+            [&] {
+                const auto progressPath = profileFile(consoleUser, "progress.json");
+                return progressPath && core::readSmallFile(*progressPath, 1u << 20, unused) == core::ReadStatus::Ok;
+            }();
+        // (asked before the session exists: it may write both files)
+        const bool hasSettings =
+            settingsPath && core::readSmallFile(*settingsPath, 1u << 20, unused) == core::ReadStatus::Ok;
         AppSession session(httpConfig, settingsPath ? *settingsPath : std::string(),
                            accountPath ? *accountPath : std::string());
+        if (!hasSettings) {
+            // Said once, and kept at once: a new install writes its account file at its first start (signed out, to
+            // remember that the previous app was looked at), so those files tell nothing at the next start, and
+            // closing the app in the middle of the setup must bring the setup back.
+            session.settings().setupDone = usedBefore;
+            session.saveSettings();
+        }
         if (const auto progressPath = profileFile(consoleUser, "progress.json")) {
             session.setProgressFile(*progressPath);
+        }
+        if (const auto libraryPath = profileFile(consoleUser, "library.json")) {
+            session.setLibraryFile(*libraryPath);
         }
         setProgressLookup([&session](const std::string& id) { return session.progress().percent(id); });
         setQueueAdder([&session](const youtube::Video& video) { addToQueue(session, video); });
@@ -346,7 +370,30 @@ int run(const Options& options) {
         const auto refreshHalo = [] {};
         refreshHalo();
         session.applyLogo();  // the YouTube logo, when chosen: fetched in the background
-        application.push(firstScreen(options.screen, session));
+        // texts, fonts and YouTube's answers in another language at once (the first-launch setup's choice)
+        session.applyLanguage = [&session, &metrics, resources, language, endpoints](const std::string& tag) {
+            const std::string chosen = tag.empty() ? language : tag;
+            metrics.useFont(resources + "/fonts", chosen, ui::theme().font);
+            ui::translator().load(resources + "/i18n", chosen);
+            session.startYoutube(chosen, endpoints);
+            session.languageAtStart = tag;
+        };
+        // a new install opens on the setup (never in script tests: their data folders are always new)
+        const bool setup = (!testMode || options.firstLaunch) && options.screen == "shell" && !session.settings().setupDone;
+        application.push(setup ? makeSetup(session) : firstScreen(options.screen, session));
+        // a crash of the run before: offered once the start has settled on a screen
+        std::optional<CrashOfferInfo> crashLink;
+        if (options.screen != "gallery") {
+            std::string crashes;
+            const auto crashFile = core::dataPath("crash.txt");
+            const core::ReadStatus read =
+                crashFile ? core::readSmallFile(*crashFile, 1u << 20, crashes) : core::ReadStatus::Missing;
+            if (read != core::ReadStatus::Failed) {  // unreadable or over 1 MB: left alone, nothing is passed
+                crashLink = newCrashReport(session, read == core::ReadStatus::Ok ? crashes : std::string(),
+                                           {platform::consoleFirmware(), platform::consoleProMode()});
+            }
+        }
+        CrashOffer crashOffer(std::move(crashLink));
         if (testMode) {
             session.updateUrl.clear();  // script tests never ask GitHub
         } else if (options.screen != "gallery") {
@@ -402,6 +449,7 @@ int run(const Options& options) {
             ClockLabel::tick(session);  // the header's time, once a minute
             const auto updateStart = std::chrono::steady_clock::now();
             application.update(dt);
+            crashOffer.tick(application, session);
             const double updateMs = millisecondsSince(updateStart);
 
             // test mode too: a frame that should have changed but was not redrawn fails the screenshot comparison

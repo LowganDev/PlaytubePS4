@@ -9,4 +9,11 @@ namespace playtube::core {
 // fails with EPIPE instead. Called first thing in main.
 void ignoreBrokenPipes();
 
+// PS4: when the app faults (bad memory access, illegal instruction, abort), appends where to
+// crash.txt in the app data folder before the system closes it: the signal, the faulting address, the instruction and stack
+// registers, the address the app is loaded at (an address minus it is the address in the executable) and the
+// stack's words that point into the app's code. Raw kernel calls only. The fault then takes its normal course (the
+// console's error screen). Elsewhere: nothing.
+void recordCrashes();
+
 }  // namespace playtube::core

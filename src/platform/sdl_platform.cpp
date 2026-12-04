@@ -128,6 +128,22 @@ void shutdown() {
 }
 
 bool pollEvent(Event& out, std::uint32_t nowMs) {
+    // what is waiting goes first: a press held back behind its release (the stick swept to another direction) must
+    // not come after a later event, or the direction would stay pressed
+    const auto give = [&out, nowMs](Event event) {
+        if (event.type == Event::Type::ActionDown) {
+            gRepeat.press(event.action, nowMs);
+        } else if (event.type == Event::Type::ActionUp) {
+            gRepeat.release(event.action);
+        }
+        out = std::move(event);
+        return true;
+    };
+    if (!gPending.empty()) {
+        Event event = std::move(gPending.front());
+        gPending.pop_front();
+        return give(std::move(event));
+    }
     SDL_Event event;
     while (SDL_PollEvent(&event) != 0) {
         if (event.type == SDL_CONTROLLERDEVICEADDED) {
@@ -135,17 +151,14 @@ bool pollEvent(Event& out, std::uint32_t nowMs) {
         } else if (event.type == SDL_CONTROLLERDEVICEREMOVED) {
             closeController(event.cdevice.which);
         }
-        const auto translated = gTranslator.translate(event);
+        auto translated = gTranslator.translate(event);
         if (!translated) {
             continue;
         }
-        if (translated->type == Event::Type::ActionDown) {
-            gRepeat.press(translated->action, nowMs);
-        } else if (translated->type == Event::Type::ActionUp) {
-            gRepeat.release(translated->action);
+        if (auto second = gTranslator.pending()) {
+            gPending.push_back(std::move(*second));
         }
-        out = *translated;
-        return true;
+        return give(std::move(*translated));
     }
     // the remote control, read once a poll time (pollEvent is called until it has nothing more)
     if (gPending.empty() && nowMs != gRemoteReadMs) {
@@ -158,14 +171,9 @@ bool pollEvent(Event& out, std::uint32_t nowMs) {
         }
     }
     if (!gPending.empty()) {
-        out = std::move(gPending.front());
+        Event fromRemote = std::move(gPending.front());
         gPending.pop_front();
-        if (out.type == Event::Type::ActionDown) {
-            gRepeat.press(out.action, nowMs);
-        } else if (out.type == Event::Type::ActionUp) {
-            gRepeat.release(out.action);
-        }
-        return true;
+        return give(std::move(fromRemote));
     }
     if (const auto repeated = gRepeat.poll(nowMs)) {
         out = actionEvent(Event::Type::ActionDown, *repeated);
@@ -195,6 +203,8 @@ void setTextEvents(bool on) {
 
 std::string systemLanguage() { return backend::systemLanguage(); }
 int utcOffsetMinutes(std::int64_t utcSeconds) { return backend::utcOffsetMinutes(utcSeconds); }
+std::string consoleFirmware() { return backend::firmwareVersion(); }
+bool consoleProMode() { return backend::proMode(); }
 
 std::string resourceDir() { return backend::resourceDir(); }
 

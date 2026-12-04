@@ -38,5 +38,8 @@ std::string systemLanguage();
 // Minutes between the console's local time and UTC at `utcSeconds` (Paris in summer: 120).
 int utcOffsetMinutes(std::int64_t utcSeconds);
 std::string resourceDir();
+// For a crash report: the console's firmware ("13.52", "" when unknown) and whether it runs as a PS4 Pro.
+std::string consoleFirmware();
+bool consoleProMode();
 
 }  // namespace playtube::platform

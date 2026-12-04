@@ -110,6 +110,7 @@ VideosSource::Action playAction(AppSession& session) {
         } else if (video.isChannel) {
             openChannel(*shared, video.id);
         } else {
+            shared->rememberWatched(video);  // signed out: the console's history, with what the card says
             openVideo(*shared, video.id);
         }
     };

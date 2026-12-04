@@ -20,7 +20,9 @@
 #include "core/version.hpp"
 #include "support/files.hpp"
 #include "support/shell_harness.hpp"
+#include "app/shell/crash_dialog.hpp"
 #include "ui/application.hpp"
+#include "ui/qr_view.hpp"
 #include "ui/hints.hpp"
 #include "ui/i18n.hpp"
 #include "ui/label.hpp"
@@ -330,4 +332,178 @@ TEST_CASE("logo: nothing fetched while Playtube's is chosen; a file it cannot dr
     CHECK_FALSE(app::logoPictureShown());
     shell.session.settings().logo = "playtube";
     shell.session.applyLogo();
+}
+
+TEST_CASE("after a crash the next start offers a QR code to report it, once; 'Don't ask again' turns that off") {
+    const std::string crash =
+        "crash: Playtube 1.3.0 time 1795980287 signal 11 base 0x400000 address 0x0 rip 0x40008f rsp 0x1 rbp 0x2\n"
+        "context: 0x0\nstack: 0x1474925 0x400050\n";
+    Shell shell;
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Home));
+    shell.frames(10);
+    REQUIRE(app::offerCrashReport(shell.session, crash, {"13.52", false}));
+    shell.frames(5);
+    REQUIRE(shell.application->hasModal());
+    CHECK(showsSomewhere(*shell.application, "It seems Playtube has crashed"));
+    auto* code = dynamic_cast<ui::QrView*>(anyNamed(shell.application->root(), "qr code"));
+    REQUIRE(code != nullptr);
+    CHECK(code->valid());
+    CHECK(code->modules() <= 85);
+    // shown once: the crash is passed already (the app may be closed on the dialog), saved
+    CHECK(shell.session.settings().crashSeen == static_cast<std::int64_t>(crash.size()));
+    CHECK(app::loadSettings(shell.dir.path + "/settings.json").crashSeen == static_cast<std::int64_t>(crash.size()));
+    // "Not now" (the second button): closed; the same crash is never brought up again, the offers stay on
+    shell.press(Action::Down);
+    shell.press(Action::Confirm);
+    shell.frames(3);
+    CHECK_FALSE(shell.application->hasModal());
+    CHECK(shell.session.settings().crashReports);
+    CHECK_FALSE(app::offerCrashReport(shell.session, crash, {"13.52", false}));
+    // a second crash, and this time "Don't ask again" (the third button)
+    const std::string two = crash + crash;
+    REQUIRE(app::offerCrashReport(shell.session, two, {"13.52", false}));
+    shell.frames(5);
+    shell.press(Action::Down);
+    shell.press(Action::Down);
+    shell.press(Action::Confirm);
+    shell.frames(3);
+    CHECK_FALSE(shell.application->hasModal());
+    CHECK_FALSE(shell.session.settings().crashReports);
+    CHECK_FALSE(app::offerCrashReport(shell.session, two + crash, {"13.52", false}));
+    const app::Settings saved = app::loadSettings(shell.dir.path + "/settings.json");
+    CHECK_FALSE(saved.crashReports);
+    CHECK(saved.crashSeen == static_cast<std::int64_t>((two + crash).size()));
+    // a crash of a version before the reports existed: never offered
+    Shell old;
+    old.application->replace(app::makeTab(old.session, app::Tab::Home));
+    old.frames(10);
+    CHECK_FALSE(app::offerCrashReport(old.session, "crash: Playtube 1.2.2 time 5 signal 11 base 0x400000 address 0x0 rip 0x400001 rsp 0x1 rbp 0x2\ncontext: 0x0\nstack: 0x400050\n", {"13.52", false}));
+}
+
+TEST_CASE("settings: the offer to report crashes can be turned off and on") {
+    SettingsShell s;
+    CHECK(shows(*s.shell.application, "Offer to report crashes"));
+    pressAnywhere(s.shell, "Offer to report crashes");
+    CHECK_FALSE(s.shell.session.settings().crashReports);
+    CHECK_FALSE(app::loadSettings(s.shell.dir.path + "/settings.json").crashReports);
+    pressAnywhere(s.shell, "Offer to report crashes");
+    CHECK(s.shell.session.settings().crashReports);
+}
+
+TEST_CASE("first-launch setup: four pages, each can be passed; the choices are saved and the home opens") {
+    Shell shell;
+    CHECK_FALSE(shell.session.settings().setupDone);
+    shell.application->replace(app::makeSetup(shell.session));
+    shell.frames(10);
+    CHECK(shows(*shell.application, "Welcome to Playtube"));
+    CHECK(showsSomewhere(*shell.application, "Step 1 of 4"));
+    // 1. the language: chosen in the list, kept
+    pressAnywhere(shell, "Language");
+    REQUIRE(shell.application->hasModal());
+    pressAnywhere(shell, "Fran\xC3\xA7" "ais");
+    shell.frames(5);
+    CHECK(shell.session.settings().language == "fr");
+    pressAnywhere(shell, "Continue");
+    shell.frames(5);
+    // 2. the account: without one here
+    CHECK(showsSomewhere(*shell.application, "Step 2 of 4"));
+    CHECK(findPressable(shell.application->root(), "Google account") != nullptr);
+    CHECK(showsSomewhere(*shell.application, "tied to no Google account"));
+    CHECK(findPressable(shell.application->root(), "Continue") == nullptr);  // a card is the answer
+    pressAnywhere(shell, "Local account");
+    shell.frames(5);
+    // 3. the home's topics and Shorts
+    CHECK(showsSomewhere(*shell.application, "Step 3 of 4"));
+    pressAnywhere(shell, "Show Shorts");
+    CHECK_FALSE(shell.session.settings().shorts);
+    pressAnywhere(shell, "Back");
+    shell.frames(5);
+    CHECK(showsSomewhere(*shell.application, "Step 2 of 4"));
+    pressAnywhere(shell, "Local account");
+    shell.frames(5);
+    pressAnywhere(shell, "Continue");
+    shell.frames(5);
+    // 4. the other choices
+    CHECK(showsSomewhere(*shell.application, "Step 4 of 4"));
+    pressAnywhere(shell, "Maximum playback quality");
+    CHECK(shell.session.settings().maxHeight == 360);  // after 1080 comes the lowest
+    pressAnywhere(shell, "SponsorBlock");
+    CHECK_FALSE(shell.session.settings().sponsorBlock);
+    pressAnywhere(shell, "History on this console (without an account)");
+    CHECK_FALSE(shell.session.settings().localHistory);
+    CHECK_FALSE(shell.session.settings().setupDone);
+    pressAnywhere(shell, "Finish");
+    shell.frames(10);
+    CHECK(shell.session.settings().setupDone);
+    CHECK(shows(*shell.application, "Home"));
+    const app::Settings saved = app::loadSettings(shell.dir.path + "/settings.json");
+    CHECK(saved.setupDone);
+    CHECK(saved.language == "fr");
+    CHECK(saved.maxHeight == 360);
+    CHECK_FALSE(saved.sponsorBlock);
+}
+
+TEST_CASE("first-launch setup: skipped at once; never asked of an install that already has its settings") {
+    Shell shell;
+    shell.application->replace(app::makeSetup(shell.session));
+    shell.frames(10);
+    pressAnywhere(shell, "Skip the setup");
+    shell.frames(10);
+    CHECK(shell.session.settings().setupDone);
+    CHECK(shows(*shell.application, "Home"));
+    CHECK(app::loadSettings(shell.dir.path + "/settings.json").setupDone);
+    // a settings file written before the setup existed has no such key: taken as done
+    test::ShellDir dir;
+    {
+        std::ofstream out(dir.path + "/settings.json");
+        out << R"({"accent":"red","maxHeight":720})";
+    }
+    CHECK(app::loadSettings(dir.path + "/settings.json").setupDone);
+    CHECK_FALSE(app::loadSettings(dir.path + "/none.json").setupDone);  // a new install
+    // signed in already (a sign-in taken over from the previous app): the account page says so
+    Shell in;
+    signIn(in);
+    in.application->replace(app::makeSetup(in.session));
+    in.frames(10);
+    pressAnywhere(in, "Continue");
+    in.frames(5);
+    CHECK(showsSomewhere(*in.application, "You are signed in."));
+    CHECK(findPressable(in.application->root(), "Google account") == nullptr);
+    CHECK(findPressable(in.application->root(), "Continue") != nullptr);
+}
+
+TEST_CASE("settings: the setup can be run again") {
+    SettingsShell s;
+    pressAnywhere(s.shell, "Run the setup again");
+    s.shell.frames(10);
+    CHECK(shows(*s.shell.application, "Welcome to Playtube"));
+}
+
+TEST_CASE("a dialog's two buttons sit side by side when they fit in the card, one under the other when they do not") {
+    Shell shell;
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Home));
+    shell.frames(5);
+    shell.application->showModal(ui::makeDialog("Title", "Message", {{"Yes", [] {}}, {"No", [] {}}}));
+    shell.frames(3);
+    ui::View* yes = findPressable(shell.application->root(), "Yes");
+    ui::View* no = findPressable(shell.application->root(), "No");
+    REQUIRE(yes != nullptr);
+    REQUIRE(no != nullptr);
+    CHECK(yes->absoluteFrame().y == no->absoluteFrame().y);
+    CHECK(no->absoluteFrame().x > yes->absoluteFrame().x);
+    shell.application->closeModal();
+    shell.frames(3);
+
+    const std::string first = "Add these channels to my Google account now";
+    const std::string second = "Keep them on this console only, not on the account";
+    shell.application->showModal(ui::makeDialog("Title", "Message", {{first, [] {}}, {second, [] {}}}));
+    shell.frames(3);
+    ui::View* top = findPressable(shell.application->root(), first);
+    ui::View* bottom = findPressable(shell.application->root(), second);
+    REQUIRE(top != nullptr);
+    REQUIRE(bottom != nullptr);
+    const ui::Rect card = top->parent()->parent()->absoluteFrame();
+    CHECK(bottom->absoluteFrame().y > top->absoluteFrame().y);
+    CHECK(bottom->absoluteFrame().x == top->absoluteFrame().x);
+    CHECK(bottom->absoluteFrame().x + bottom->absoluteFrame().width <= card.x + card.width);
 }

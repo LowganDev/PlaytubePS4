@@ -14,6 +14,7 @@ struct Options {
     std::string testOutput;  // where test screenshots go
     log::Level logLevel = log::Level::Info;
     std::string screen = "shell";  // first screen: shell or gallery
+    bool firstLaunch = false;      // script tests: open on the first-launch setup as a new install does
     std::string renderer = "sw";   // sw: CPU drawing (both platforms); gl: NanoVG GLES2 (Linux, comparisons)
     int benchFrames = 0;           // > 0: draw this many frames of the first screen, log the times, quit
     std::string youtubeUrl;        // tests: every YouTube service at this address (Linux test builds only)

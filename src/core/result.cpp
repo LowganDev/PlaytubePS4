@@ -22,6 +22,8 @@ const char* errorKindName(ErrorKind kind) {
         return "Server";
     case ErrorKind::Blocked:
         return "Blocked";
+    case ErrorKind::AgeRestricted:
+        return "AgeRestricted";
     case ErrorKind::BadResponse:
         return "BadResponse";
     case ErrorKind::UnsupportedServer:

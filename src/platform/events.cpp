@@ -134,10 +134,77 @@ std::optional<Event> EventTranslator::translate(const SDL_Event& event) {
         if (event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
             return trigger(r2Down_, Action::R2, event.caxis.value);
         }
+        if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+            stickX_ = event.caxis.value;
+            return stick();
+        }
+        if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+            stickY_ = event.caxis.value;
+            return stick();
+        }
         return std::nullopt;
     default:
         return std::nullopt;
     }
+}
+
+std::optional<Event> EventTranslator::pending() {
+    std::optional<Event> out;
+    out.swap(pending_);
+    return out;
+}
+
+std::optional<Event> EventTranslator::stick() {
+    constexpr int kPress = 16384;    // half the range
+    constexpr int kRelease = 10923;  // a third
+    constexpr int kSwitch = 8192;    // how much stronger the other axis must be to take over: a quarter
+    const int ax = stickX_ < 0 ? -stickX_ : stickX_;
+    const int ay = stickY_ < 0 ? -stickY_ : stickY_;
+    const bool horizontal = ax >= ay;
+    const int strength = horizontal ? ax : ay;
+    const Action towards = horizontal ? (stickX_ < 0 ? Action::Left : Action::Right)
+                                      : (stickY_ < 0 ? Action::Up : Action::Down);
+    std::optional<Action> wanted = stickHeld_;
+    if (stickHeld_) {
+        const bool heldHorizontal = *stickHeld_ == Action::Left || *stickHeld_ == Action::Right;
+        const int own = *stickHeld_ == Action::Left    ? -stickX_
+                        : *stickHeld_ == Action::Right ? stickX_
+                        : *stickHeld_ == Action::Up    ? -stickY_
+                                                       : stickY_;
+        const int other = heldHorizontal ? ay : ax;
+        if (own < kRelease) {
+            // let go. The two axes of a stick springing back do not arrive together: the one still out must not
+            // press on its way home, so nothing is pressed again before the stick has been near the centre
+            wanted.reset();
+            stickArmed_ = false;
+        } else if (other > own + kSwitch) {
+            wanted = towards;  // turned to another direction while pushed: that one takes over
+        }
+        // else: held for as long as its own axis stays pushed, so a stick near a diagonal does not flicker
+    }
+    if (strength < kPress) {
+        stickArmed_ = true;
+    }
+    if (!wanted && stickArmed_ && strength > kPress) {
+        wanted = towards;
+    }
+    if (wanted == stickHeld_) {
+        return std::nullopt;
+    }
+    std::optional<Event> first;
+    if (stickHeld_) {
+        first = actionEvent(Event::Type::ActionUp, *stickHeld_);
+    }
+    if (wanted) {
+        const Event press = actionEvent(Event::Type::ActionDown, *wanted);
+        if (first) {
+            pending_ = press;
+        } else {
+            first = press;
+        }
+    }
+    stickHeld_ = wanted;
+    return first;
 }
 
 std::optional<Event> EventTranslator::trigger(bool& down, Action action, int value) {

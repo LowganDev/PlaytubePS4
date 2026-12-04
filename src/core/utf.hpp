@@ -21,6 +21,10 @@ std::size_t previousCodePointStart(std::string_view text, std::size_t end);
 // styled Latin letters and digits (mathematical bold, script…, fullwidth) as plain ones.
 std::string withoutEmoji(std::string_view text);
 
+// `text` as valid UTF-8 of at most `maxBytes` bytes: whole characters only, what is not UTF-8 as U+FFFD. For text
+// from outside that is kept or written out.
+std::string cleanUtf8(std::string_view text, std::size_t maxBytes);
+
 // At most `maxBytes` bytes of `text`, ended on a character boundary.
 std::string_view utf8Prefix(std::string_view text, std::size_t maxBytes);
 

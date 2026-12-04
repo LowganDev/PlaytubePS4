@@ -12,6 +12,7 @@ screenshot player_row
 press Right
 press Right
 press Right
+press Right
 wait 10
 screenshot player_row_settings
 press Confirm
@@ -19,6 +20,7 @@ wait 10
 screenshot player_settings
 press Back
 wait 5
+press Left
 press Left
 press Left
 press Confirm

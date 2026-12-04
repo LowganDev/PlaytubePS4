@@ -650,6 +650,7 @@ core::Result<PlayerReply> parsePlayer(std::string_view text) {
     reply.botCheck = json::string(status, "status") == "LOGIN_REQUIRED" && !reply.reason.empty() &&
                      at(status, "desktopLegacyAgeGateReason") == nullptr && at(status, "messages") == nullptr &&
                      at(status, "errorScreen") == nullptr;
+    reply.ageGate = json::string(status, "status") == "LOGIN_REQUIRED" && at(status, "desktopLegacyAgeGateReason") != nullptr;
     V details = at(root, "videoDetails");
     reply.title = json::string(details, "title");
     reply.channelId = json::string(details, "channelId");

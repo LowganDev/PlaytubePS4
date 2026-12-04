@@ -29,6 +29,10 @@ struct Settings {
     bool dislikes = true;                 // Return YouTube Dislike's counts in the player (it gets the video's id)
     bool dearrow = false;                 // DeArrow's titles and thumbnails on cards (it gets each video's id)
     bool shorts = true;                   // Shorts on the home, channels, feeds and suggestions (search keeps them)
+    bool crashReports = true;             // after a crash, offer to report it (a QR code to a GitHub issue)
+    std::int64_t crashSeen = 0;           // crash.txt up to here was already looked at
+    bool setupDone = false;               // the first-launch setup was passed (or the install is older than it)
+    bool localHistory = true;             // signed out: videos watched are listed on the console (Library)
     bool watchHistory = true;             // signed in: videos watched go into the account's YouTube history
     std::string logo = "playtube";        // the header's logo: "playtube", or "youtube" (fetched from YouTube)
 };

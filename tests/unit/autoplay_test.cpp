@@ -69,3 +69,15 @@ TEST_CASE("autoplay: the videos played are remembered once each, the latest last
     CHECK(played.size() == app::kMaxPlayed);
     CHECK(played.back() == "v" + std::to_string(app::kMaxPlayed + 9));
 }
+
+TEST_CASE("wake: a jump of the clock between two frames is a return from a suspension, told once") {
+    app::WakeDetector wake;
+    CHECK_FALSE(wake.woke(1000));  // the first frame knows nothing
+    CHECK_FALSE(wake.woke(1000));
+    CHECK_FALSE(wake.woke(1001));
+    CHECK_FALSE(wake.woke(1029));  // a long frame is not one
+    CHECK(wake.woke(1029 + 30));
+    CHECK_FALSE(wake.woke(1060));
+    CHECK(wake.woke(1060 + 6 * 3600));  // hours behind a game
+    CHECK_FALSE(wake.woke(1060 + 6 * 3600 - 50));  // the clock set back: not one
+}

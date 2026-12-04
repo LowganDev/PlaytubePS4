@@ -211,8 +211,8 @@ private:
 class LibraryScreen : public RowsScreen {
 public:
     explicit LibraryScreen(AppSession& session) : RowsScreen(session, Tab::Library) {
-        if (!session_.account().signedIn()) {
-            addSignInInvitation(*this, *messages_, ui::tr("library.signed_out"), Tab::Library);
+        if (!session_.account().signedIn() && session_.library().watched().empty()) {
+            addSignInInvitation(*this, *messages_, ui::tr("library.local_empty"), Tab::Library);
             return;
         }
         load();
@@ -220,6 +220,15 @@ public:
 
 private:
     void addRows() override {
+        if (!session_.account().signedIn()) {  // what was watched on the console, without an account
+            youtube::VideoPage page;
+            for (const LocalWatch& watch : session_.library().watched()) {
+                page.items.push_back(watch.video);
+            }
+            addRow(ui::tr("library.history"), [page](const core::CancelToken&) { return core::Result<youtube::VideoPage>(page); },
+                   [](const std::string&, const core::CancelToken&) { return core::Result<youtube::VideoPage>(youtube::VideoPage{}); });
+            return;
+        }
         addRow(ui::tr("library.history"), signedInFeed(session_, "FEhistory"), signedInFeedMore(session_));
         addRow(ui::tr("library.watch_later"), signedInFeed(session_, "VLWL"), signedInFeedMore(session_));
         addRow(ui::tr("library.playlists"), signedInFeed(session_, "FEplaylist_aggregation"),

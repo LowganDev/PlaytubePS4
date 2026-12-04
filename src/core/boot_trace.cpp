@@ -29,6 +29,9 @@ void bootMark(const char* step, long value) {
         std::snprintf(path, sizeof(path), "%s/boot.txt", folder);
         sceKernelMkdir(folder, 0777);  // the app data folder; fails harmlessly when it exists
         chmod(folder, 0777);  // see core::makeDirs
+        char before[96];
+        std::snprintf(before, sizeof(before), "%s/boot.1.txt", folder);
+        sceKernelRename(path, before);  // the run before, kept
         gFd = sceKernelOpen(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
         if (gFd < 0) {
             char text[96];

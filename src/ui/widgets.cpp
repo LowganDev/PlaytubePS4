@@ -252,6 +252,39 @@ std::unique_ptr<View> makeChoiceDialog(std::string title, std::vector<std::strin
     return overlay;
 }
 
+namespace {
+
+// A dialog's buttons: two side by side when their labels fit in the card, else a list; more than two always a
+// list. The labels' widths are only known at layout, and differ with the language.
+class DialogButtons : public Box {
+public:
+    explicit DialogButtons(bool list) : Box(list ? Axis::Column : Axis::Row), list_(list) {}
+
+    Size measure(Size available, TextMetrics& metrics) override {
+        if (!list_) {
+            arrange(Axis::Row);
+            if (Box::measure({100000.0f, available.height}, metrics).width > available.width) {
+                arrange(Axis::Column);
+            }
+        } else {
+            arrange(Axis::Column);
+        }
+        return Box::measure(available, metrics);
+    }
+
+private:
+    void arrange(Axis way) {
+        axis = way;
+        for (const auto& child : children()) {
+            child->width = way == Axis::Column ? SizeSpec::fill() : SizeSpec::fit();
+        }
+    }
+
+    bool list_;
+};
+
+}  // namespace
+
 std::unique_ptr<View> makeDialog(std::string title, std::string message,
                                  std::vector<std::pair<std::string, std::function<void()>>> buttons) {
     auto overlay = std::make_unique<Stack>();
@@ -275,15 +308,11 @@ std::unique_ptr<View> makeDialog(std::string title, std::string message,
     body->maxLines = 0;
     body->color = theme().textSecondary;
     body->visible = !body->text().empty();  // a list of choices alone: no empty line under the title
-    // two buttons side by side; more become a list (a row of long labels would leave the card)
-    const bool list = buttons.size() > 2;
-    auto* row = card->add<Box>(list ? Axis::Column : Axis::Row);
+    auto* row = card->add<DialogButtons>(buttons.size() > 2);
     row->gap = theme().spacingM;
-    if (list) {
-        row->width = SizeSpec::fill();
-    }
+    row->width = SizeSpec::fill();
     for (auto& entry : buttons) {
-        Button* button = row->add<Button>(entry.first, [action = entry.second] {
+        row->add<Button>(entry.first, [action = entry.second] {
             Application* app = Application::current();
             if (app != nullptr) {
                 app->closeModal();
@@ -292,9 +321,6 @@ std::unique_ptr<View> makeDialog(std::string title, std::string message,
                 action();
             }
         });
-        if (list) {
-            button->width = SizeSpec::fill();
-        }
     }
     return overlay;
 }

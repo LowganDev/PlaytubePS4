@@ -150,6 +150,8 @@ struct PlayerReply {
     // whatever the video. YouTube gives no code for it: LOGIN_REQUIRED with a reason and nothing else (an age gate
     // carries desktopLegacyAgeGateReason, a private video `messages`, the others an errorScreen).
     bool botCheck = false;
+    // Refused for the viewer's age ("Sign in to confirm your age"): no client gets it without an account.
+    bool ageGate = false;
     std::string title;
     std::string channelId;
     int durationSeconds = 0;

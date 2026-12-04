@@ -3,12 +3,15 @@
 
 #include "app/shell/cards.hpp"
 #include "app/shell/chrome.hpp"
+#include "app/shell/local_feed.hpp"
 #include "app/shell/nav_bar.hpp"
 #include "app/shell/screen.hpp"
 #include "app/shell/screens.hpp"
 #include "app/shell/states.hpp"
 #include "app/shell/video_pages.hpp"
 #include "core/log.hpp"
+#include "core/utf.hpp"
+#include "ui/widgets.hpp"
 #include "ui/i18n.hpp"
 #include "ui/reveal.hpp"
 
@@ -30,12 +33,27 @@ public:
         setStart(bar->currentTab());
         bindTabKeys(*this, session_, Tab::Subscriptions);
         messages_ = column_->add<ui::Box>(ui::Axis::Column);
-        if (!session_.account().signedIn()) {
-            addSignInInvitation(*this, *messages_, ui::tr("subscriptions.signed_out"), Tab::Subscriptions);
+        local_ = !session_.account().signedIn();
+        if (local_ && session_.library().channels().empty()) {
+            addSignInInvitation(*this, *messages_, ui::tr("subscriptions.local_empty"), Tab::Subscriptions);
             return;
         }
+        if (local_) {  // the channels followed on the console: their list, and the way to an account
+            auto* buttons = column_->add<ui::Box>(ui::Axis::Row);
+            buttons->gap = ui::theme().spacingM;
+            const std::size_t count = session_.library().channels().size();
+            buttons->add<ui::Button>(ui::tr("subscriptions.channels", {std::to_string(count)}), [this] { chooseChannel(); });
+            AppSession* shared = &session_;
+            buttons->add<ui::Button>(ui::tr("shell.signin"), [shared] {
+                openSignIn(*shared, [shared] { openTab(*shared, Tab::Subscriptions); });
+            });
+        }
         grid_ = addVideoGrid(*column_);
-        pages_ = std::make_unique<VideoPages>(*this, *grid_, signedInFeedMore(session_), playAction(session_),
+        VideoPages::Fetch more = signedInFeedMore(session_);
+        if (local_) {  // one page: the feeds have no next one
+            more = [](const std::string&, const core::CancelToken&) { return core::Result<youtube::VideoPage>(youtube::VideoPage{}); };
+        }
+        pages_ = std::make_unique<VideoPages>(*this, *grid_, std::move(more), playAction(session_),
                                               channelAction(*this));
         pages_->hideShorts = !session_.settings().shorts;
         load();
@@ -44,7 +62,7 @@ public:
 private:
     void load() {
         showLoading(*this, *messages_);
-        const First first = signedInFeed(session_, "FEsubscriptions");
+        const First first = local_ ? localSubscriptionsFeed(session_) : signedInFeed(session_, "FEsubscriptions");
         const core::CancelToken cancel = token_;
         run<core::Result<youtube::VideoPage>>([first, cancel] { return first(cancel); },
                                               [this](core::Result<youtube::VideoPage> page) { show(std::move(page)); });
@@ -70,6 +88,42 @@ private:
         ui::revealChildren(*column_, 2);
         focusContent(grid_);
     }
+
+    // the channels followed on the console, by name: the one chosen opens (to stop following it there)
+    void chooseChannel() {
+        std::vector<std::string> names;
+        std::vector<std::string> ids;
+        for (const LocalChannel& channel : session_.library().channels()) {
+            names.push_back(channel.name.empty() ? channel.id : core::withoutEmoji(channel.name));
+            ids.push_back(channel.id);
+        }
+        AppSession* shared = &session_;
+        ui::Application::current()->showModal(
+            ui::makeChoiceDialog(ui::tr("shell.tab.subscriptions"), std::move(names), 0, [shared, ids](int index) {
+                if (index >= 0 && static_cast<std::size_t>(index) < ids.size()) {
+                    openChannel(*shared, ids[static_cast<std::size_t>(index)]);
+                }
+            }));
+    }
+
+    // back from a channel's page: the list followed may have changed there
+    void onShow() override {
+        ShellScreen::onShow();
+        std::string followed;
+        for (const LocalChannel& channel : session_.library().channels()) {
+            followed += channel.id + " ";
+        }
+        if (local_ && shownOnce_ && followed != shownChannels_) {
+            AppSession* shared = &session_;
+            later([shared] { openTab(*shared, Tab::Subscriptions); });
+        }
+        shownChannels_ = followed;
+        shownOnce_ = true;
+    }
+
+    bool local_ = false;
+    std::string shownChannels_;
+    bool shownOnce_ = false;
 
     ui::Box* column_;
     ui::Box* messages_;

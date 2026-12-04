@@ -31,6 +31,9 @@ int utcOffsetMinutes(std::int64_t utcSeconds) {
     return static_cast<int>(local.tm_gmtoff / 60);
 }
 
+std::string firmwareVersion() { return {}; }
+bool proMode() { return false; }
+
 std::string systemLanguage() {
     for (const char* name : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
         const char* value = std::getenv(name);

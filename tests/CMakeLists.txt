@@ -19,7 +19,9 @@ add_test(NAME unit COMMAND playtube_tests)
 
 set(PLAYTUBE_HEADLESS_ENV "SDL_VIDEODRIVER=offscreen;MESA_LOADER_DRIVER_OVERRIDE=llvmpipe")
 add_test(NAME app_smoke COMMAND playtube --hidden --frames 5 --data-dir ${CMAKE_BINARY_DIR}/test-data/smoke)
-set_tests_properties(app_smoke PROPERTIES ENVIRONMENT "${PLAYTUBE_HEADLESS_ENV}" TIMEOUT 60)
+add_test(NAME setup_kept COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/setup_kept.sh $<TARGET_FILE:playtube>
+         ${CMAKE_BINARY_DIR}/test-data/setup-kept)
+set_tests_properties(app_smoke setup_kept PROPERTIES ENVIRONMENT "${PLAYTUBE_HEADLESS_ENV}" TIMEOUT 60)
 
 add_test(NAME ui_gallery
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/ui/run.sh $<TARGET_FILE:playtube> $<TARGET_FILE:playtube_imgdiff>

@@ -107,6 +107,7 @@ private:
         const youtube::Channel& channel = page.value().channel;
         avatar_->setUrl(channel.avatar);
         channelName_ = channel.name;
+        channelAvatar_ = channel.avatar;
         name_->setText(core::withoutEmoji(channel.name));
         std::string details = channel.handle;
         if (!channel.subscribersText.empty()) {
@@ -117,6 +118,10 @@ private:
         description_->visible = !channel.description.empty();
         header_->visible = true;
         buttons_->visible = true;
+        if (!session_.account().signedIn()) {  // followed on the console, or not
+            subscribed_ = session_.library().follows(channelId_);
+            showSubscription();
+        }
         if (!page.value().videos.items.empty()) {
             latest_ = page.value().videos.items.front().id;
             play_->visible = true;
@@ -202,6 +207,17 @@ private:
         if (changing_) {
             return;  // one change at a time: the button shows what YouTube confirmed
         }
+        if (!session_.account().signedIn()) {  // on the console only
+            const bool follow = !subscribed_;
+            if (session_.followLocally({channelId_, channelName_, channelAvatar_}, follow)) {
+                subscribed_ = follow;
+            } else if (ui::Application* app = ui::Application::current();
+                       app != nullptr && session_.library().channels().size() >= LocalLibrary::kMaxChannels) {
+                app->toast(ui::tr("subscriptions.full"));
+            }
+            showSubscription();
+            return;
+        }
         changing_ = true;
         AppSession* shared = &session_;
         const std::string id = channelId_;
@@ -229,6 +245,7 @@ private:
     youtube::ChannelTab tab_ = youtube::ChannelTab::Videos;
     unsigned tabGeneration_ = 0;
     std::string channelName_;
+    std::string channelAvatar_;
     std::string latest_;
     bool subscribed_ = false;
     bool changing_ = false;

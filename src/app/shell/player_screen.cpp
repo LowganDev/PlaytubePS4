@@ -521,7 +521,7 @@ private:
         dislikeIcon_->visible = signedIn;
         chatIcon_->visible = streams_.live && !liveChat_.empty();
         saveIcon_->visible = signedIn;
-        subscribeIcon_->visible = signedIn && channel;
+        subscribeIcon_->visible = channel;  // signed out: the channel is followed on the console
         const std::size_t queued = session_.watchQueue().size();
         queueIcon_->visible = queued > 0;
         const std::string queueLabel = ui::tr("queue.button", {std::to_string(queued)});
@@ -624,7 +624,8 @@ private:
         }
         dislikeIcon_->setLabel(dislike);
         dislikeIcon_->setIcon(rating == youtube::Rating::Dislike ? ui::Icon::DislikeFilled : ui::Icon::Dislike);
-        const bool subscribed = state_ && state_->subscribed;
+        const bool subscribed = session_.account().signedIn() ? state_ && state_->subscribed
+                                                              : session_.library().follows(channelId());
         subscribeIcon_->setLabel(ui::tr(subscribed ? "channel.subscribed" : "channel.subscribe"));
         subscribeIcon_->setIcon(subscribed ? ui::Icon::BellTicked : ui::Icon::Bell);
         std::string line = channelName_;
@@ -731,6 +732,15 @@ private:
             return;
         }
         const std::string channel = channelId();
+        if (!session_.account().signedIn()) {  // on the console only
+            const bool follow = !session_.library().follows(channel);
+            if (!session_.followLocally({channel, channelName_, channelAvatar_}, follow) &&
+                session_.library().channels().size() >= LocalLibrary::kMaxChannels) {
+                toast(ui::tr("subscriptions.full"));
+            }
+            refreshActions();
+            return;
+        }
         const bool wanted = !(state_ && state_->subscribed);
         subscribing_ = true;
         AppSession* shared = &session_;
@@ -1060,6 +1070,23 @@ private:
 
     std::string channelId() const { return !streams_.channelId.empty() ? streams_.channelId : ownerId_; }
 
+    // signed out: the video goes into the console's own history, with what is known of it so far
+    void rememberHere() {
+        if (ageRefused_ || (streams_.title.empty() && channelName_.empty())) {
+            return;
+        }
+        youtube::Video video;
+        video.id = videoId_;
+        video.title = core::withoutEmoji(streams_.title);
+        video.channelName = channelName_;
+        video.channelId = channelId();
+        video.thumbnail = "https://i.ytimg.com/vi/" + videoId_ + "/hqdefault.jpg";
+        video.durationSeconds = streams_.live ? 0 : streams_.durationSeconds;
+        video.durationText = video.durationSeconds > 0 ? clockText(video.durationSeconds) : std::string();
+        video.isShort = shorts_;
+        session_.rememberWatched(video);
+    }
+
     void openChannelHere() {
         const std::string id = channelId();
         AppSession* shared = &session_;
@@ -1217,6 +1244,7 @@ private:
 
     void start(double at) {
         frameShown_ = false;
+        wakeRestartAtMs_ = 0;  // whatever starts the video again, a restart that waited is no longer due
         const unsigned generation = ++startGeneration_;
         AppSession* shared = &session_;
         const std::string id = videoId_;
@@ -1295,6 +1323,7 @@ private:
             title_->setText(core::withoutEmoji(streams_.title));
         }
         showTimes(!streams_.live);
+        rememberHere();
         refreshRow();
         for (const youtube::AudioTrack& track : streams_.audioTracks) {
             if (!audioTrack_.empty() && track.id == audioTrack_) {  // the language chosen before a restart
@@ -1362,6 +1391,7 @@ private:
         liveChat_ = next.liveChat;
         channelName_ = core::withoutEmoji(next.owner.name);
         channelAvatar_ = next.owner.avatar;
+        rememberHere();  // the channel's name is known now
         refreshRow();
         if (!nextVideo_) {  // (else the playlist's next video)
             if (const youtube::Video* video =
@@ -1464,6 +1494,20 @@ private:
     void tick(bool freshPicture) {
         const std::int64_t t = now();
         const player::Engine::State state = engine_->state();
+        // back from behind a game or the home screen: a video that was playing starts again from its second with
+        // new addresses, a few seconds later (the console's network is not back at once)
+        if (wake_.woke(session_.now()) && frameShown_ && !state.paused && !streams_.live && !errorShown_) {
+            PF_LOG_INFO("player: %s: back after a suspension, the streams are asked again", videoId_.c_str());
+            lastPosition_ = state.position > 0 ? state.position : lastPosition_;
+            wakeRestartAtMs_ = t + kWakeRestartMs;
+        }
+        if (wakeRestartAtMs_ > 0 && t >= wakeRestartAtMs_) {
+            wakeRestartAtMs_ = 0;
+            if (!errorShown_ && !state.paused) {  // (an error dialog came, or the user paused, meanwhile)
+                restart();
+                return;
+            }
+        }
         if (pageRetryAtMs_ > 0 && t >= pageRetryAtMs_) {
             askPageAgain();
         }
@@ -1669,12 +1713,25 @@ private:
             return;
         }
         errorShown_ = true;
+        wakeRestartAtMs_ = 0;
         spinner_->visible = false;
         // YouTube's own words when it refused the video, else what went wrong on the way
         const bool refused = error.kind == core::ErrorKind::Server && error.httpStatus == 0;
         // The bot check flags the connection, not the video: YouTube's words ("sign in to confirm…") would send
         // the user to a sign-in that changes nothing, so the dialog says what it is and that it passes
         const bool blocked = error.kind == core::ErrorKind::Blocked;
+        if (error.kind == core::ErrorKind::AgeRestricted) {  // nothing to try again: YouTube wants an account
+            ageRefused_ = true;  // (the page's answer may still come, with the channel's name)
+            session_.forgetWatched(videoId_);  // the card put it in the console's history: it was not watched
+            auto notice = ui::makeDialog(ui::tr("player.age"), ui::tr("player.age.text"),
+                                         {{ui::tr("player.back"), [this] { leave(); }}});
+            notice->bind(platform::Action::Back, "", [this] {
+                leave();
+                return true;
+            });
+            ui::Application::current()->showModal(std::move(notice));
+            return;
+        }
         const std::string reason = blocked                 ? ui::tr("player.blocked.text")
                                    : !refused              ? errorText(error)
                                    : error.message.empty() ? ui::tr("player.refused_plain")
@@ -1753,6 +1810,9 @@ private:
     std::string captionLanguage_;  // the captions chosen, "" none
     std::string audioTrack_;       // the audio language chosen, "" the original
     double lastPosition_ = 0;
+    WakeDetector wake_;
+    static constexpr std::int64_t kWakeRestartMs = 4000;
+    std::int64_t wakeRestartAtMs_ = 0;  // when the video starts again after a suspension (0: not waiting)
     bool shorts_ = false;
     std::size_t index_ = 0;
     double resumedFrom_ = 0;  // where it started again (0: from the start)
@@ -1775,6 +1835,7 @@ private:
     bool extrasLoaded_ = false;
     bool frameShown_ = false;
     bool errorShown_ = false;
+    bool ageRefused_ = false;  // YouTube keeps this video for an account whose age is confirmed
     bool nextCancelled_ = false;
     std::int64_t barUntil_ = 0;
     std::int64_t lastSeekPressMs_ = 0;

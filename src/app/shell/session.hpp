@@ -3,11 +3,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "app/local_library.hpp"
 #include "app/progress.hpp"
 #include "app/settings.hpp"
 #include "app/update.hpp"
@@ -75,6 +77,9 @@ public:
     // A picture by its absolute URL (thumbnails, avatars).
     core::Result<std::string> fetchImage(const std::string& url, const core::CancelToken& token) const;
 
+    // Applies a UI language at once (fonts, texts, YouTube's answers); set by the app, absent in tests. The
+    // first-launch setup uses it; the settings keep "at next start".
+    std::function<void(const std::string& tag)> applyLanguage;
     std::string languageAtStart;  // settings().language when the app started (the UI's language until a restart)
     std::string noticesFile;      // THIRD_PARTY_LICENSES: copyright lines, credits, where the sources are
     std::string licensesDir;      // resources/licenses: the manifest and the licence texts
@@ -85,6 +90,8 @@ public:
     // pages and pictures need. stopTransfers() (when the app closes) waits up to 3 s for its job to end.
     core::WorkerPool& transfers();
     void stopTransfers();
+    // Cancelled when the app closes (stopTransfers): for the long jobs of the transfer thread.
+    const core::CancelToken& closing() const { return closing_; }
 
     // The videos the user queued (△ "Ajouter à la file" on a card): they play next, before "À suivre"; not kept
     // across a restart.
@@ -108,6 +115,26 @@ public:
     ProgressStore& progress() { return progress_; }
     void setProgressFile(const std::string& path) { progress_ = ProgressStore(path); }
 
+    // Without a Google account: the channels followed and the videos watched, kept on the console (the profile's
+    // library.json; in memory until setLibraryFile).
+    LocalLibrary& library() { return library_; }
+    void setLibraryFile(const std::string& path) { library_ = LocalLibrary(path); }
+    // Follows or stops following a channel on the console, saved; the feed made of the channels is asked anew.
+    bool followLocally(const LocalChannel& channel, bool follow);
+    // A video that starts playing, signed out: it goes into the console's own history (setting localHistory).
+    void rememberWatched(const youtube::Video& video);
+    // A video YouTube refused leaves that history.
+    void forgetWatched(const std::string& videoId);
+    // Each followed channel's feed as it was last read, with when (any thread, under a lock): a channel is asked
+    // again after kLocalFeedSeconds; until then, and when it does not answer, what was read stays.
+    static constexpr std::int64_t kLocalFeedSeconds = 900;
+    struct ChannelFeed {
+        std::vector<youtube::FeedVideo> videos;
+        std::int64_t at = 0;  // seconds since 1970
+    };
+    std::optional<ChannelFeed> channelFeed(const std::string& channelId) const;
+    void setChannelFeed(const std::string& channelId, std::vector<youtube::FeedVideo> videos, std::int64_t now);
+
     // The header's logo of the settings: the YouTube logo fetched (YouTube's own file, never shipped with Playtube)
     // and drawn, or Playtube's; the text logo stays while it comes or when it cannot.
     std::string youtubeLogoUrl =
@@ -130,7 +157,11 @@ private:
     std::unique_ptr<youtube::Client> youtube_;
     std::unique_ptr<youtube::Auth> auth_;
     std::unique_ptr<core::WorkerPool> transfers_;
+    core::CancelToken closing_;
     ProgressStore progress_;
+    LocalLibrary library_;
+    mutable std::mutex feedMutex_;
+    std::unordered_map<std::string, ChannelFeed> channelFeeds_;
     unsigned logoGeneration_ = 0;
     std::vector<youtube::Video> watchQueue_;
     std::vector<std::string> played_;

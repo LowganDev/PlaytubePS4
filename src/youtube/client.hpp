@@ -12,6 +12,7 @@
 #include "core/result.hpp"
 #include "core/task.hpp"
 #include "net/http.hpp"
+#include "youtube/feed.hpp"
 #include "youtube/models.hpp"
 #include "youtube/streams.hpp"
 
@@ -46,6 +47,10 @@ public:
     core::Result<std::vector<std::string>> suggestions(const std::string& text,
                                                        const core::CancelToken& cancel = {}) const;
     core::Result<ChannelPage> channel(const std::string& channelId, const core::CancelToken& cancel = {}) const;
+    // A channel's latest videos from its public feed (needs no account, a light answer): for the subscriptions
+    // kept on the console.
+    core::Result<std::vector<FeedVideo>> channelFeed(const std::string& channelId,
+                                                     const core::CancelToken& cancel = {}) const;
     core::Result<VideoPage> channelMore(const std::string& continuation, const core::CancelToken& cancel = {}) const;
     // A channel's other tabs (their next pages: channelMore)
     core::Result<VideoPage> channelTab(const std::string& channelId, ChannelTab tab,
@@ -120,6 +125,8 @@ public:
                                            const std::string& accessToken, const core::CancelToken& cancel = {}) const;
 
     const Endpoints& endpoints() const { return endpoints_; }
+    // The language and region YouTube answers in from now on (any thread).
+    void setLocale(std::string hl, std::string gl);
 
     using Clock = std::function<std::chrono::steady_clock::time_point()>;
     void setClock(Clock clock) { clock_ = std::move(clock); }  // tests
@@ -135,11 +142,12 @@ private:
     core::Result<std::string> get(const std::string& url, const std::string& userAgent,
                                   const core::CancelToken& cancel) const;
     std::string visitorData(const core::CancelToken& cancel) const;
+    std::pair<std::string, std::string> locale() const;  // hl, gl
     // `setback`: a client before the chosen one failed (refused, its files refused, no answer); `blocked` is set
     // when the bot check refused one
     std::optional<Streams> fromClients(const std::string& videoId, int maxHeight, const core::CancelToken& cancel,
                                        std::optional<std::string>& reason, std::optional<core::Error>& failure,
-                                       bool& setback, bool& blocked) const;
+                                       bool& setback, bool& blocked, bool& ageGate) const;
     bool reachable(const std::string& url, const std::string& userAgent, const core::CancelToken& cancel) const;
 
     const net::HttpClient& http_;

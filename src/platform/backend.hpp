@@ -11,5 +11,7 @@ std::string defaultDataDir();
 std::string systemLanguage();
 int utcOffsetMinutes(std::int64_t utcSeconds);
 std::string resourceDir();
+std::string firmwareVersion();  // "13.52"; "" when it is not known
+bool proMode();                 // a PS4 Pro running the app as one
 
 }  // namespace playtube::platform::backend

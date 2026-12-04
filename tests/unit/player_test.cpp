@@ -124,6 +124,37 @@ TEST_CASE("player: a connection blocked by YouTube's bot check says so, with Ret
     CHECK(picture(shell));
 }
 
+TEST_CASE("player: an age-restricted video says so in Playtube's words, asks no other client, and only goes back") {
+    Shell shell;
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Home));
+    shell.frames(10);
+    shell.youtube.setPlayer("VISIONOS", R"({"playabilityStatus":{"status":"LOGIN_REQUIRED",
+        "reason":"Sign in to confirm your age","desktopLegacyAgeGateReason":1}})");
+    const std::size_t before = shell.youtube.requestsTo("/youtubei/v1/player").size();
+    youtube::Video card;  // what pressing its card does without an account
+    card.id = "HtVdAasjOgU";
+    card.title = "A video";
+    shell.session.rememberWatched(card);
+    REQUIRE(shell.session.library().watched().size() == 1);
+    app::openVideo(shell.session, "HtVdAasjOgU");
+    shell.frames(10);
+    REQUIRE(shell.application->hasModal());
+    CHECK(shows(*shell.application, "This video is age-restricted."));
+    CHECK(shell.session.library().watched().empty());  // not watched: not in the console's history
+    CHECK_FALSE(showsSomewhere(*shell.application, "Sign in to confirm your age"));
+    CHECK(findPressable(shell.application->root(), "Try again") == nullptr);
+    std::size_t asked = 0;
+    for (const auto& request : shell.youtube.requestsTo("/youtubei/v1/player")) {
+        asked += request.clientName == "VISIONOS" || request.clientName == "ANDROID_VR" || request.clientName == "IOS" ||
+                 request.clientName == "ANDROID";
+    }
+    CHECK(asked - before <= 1);  // the first client's answer is enough
+    pressAnywhere(shell, "Back");
+    shell.frames(10);
+    CHECK_FALSE(shell.application->hasModal());
+    CHECK(shows(*shell.application, "Home"));
+}
+
 TEST_CASE("player: a refused video says YouTube refused it and why, with Retry and Back") {
     Shell shell;
     for (const char* name : {"VISIONOS", "ANDROID_VR", "IOS", "ANDROID"}) {
@@ -156,6 +187,7 @@ TEST_CASE("player: ↓ puts the focus on Play/Pause, → moves along the row, �
     shell.press(Action::Right);
     REQUIRE(focusedIcon(shell) != nullptr);
     CHECK(focusedIcon(shell)->label() == "Comments");
+    shell.press(Action::Right);
     shell.press(Action::Right);
     shell.press(Action::Right);
     REQUIRE(focusedIcon(shell) != nullptr);
@@ -195,7 +227,7 @@ TEST_CASE("player: Settings opens its panel, the values shown; \xE2\x97\x8B goes
     shell.frames(10);
     REQUIRE(picture(shell));
     shell.press(Action::Down);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         shell.press(Action::Right);
     }
     REQUIRE(focusedIcon(shell) != nullptr);
@@ -503,7 +535,7 @@ TEST_CASE("player: rating from the row, pressing the active one takes it back; s
     CHECK(shell.youtube.requestsTo("/youtubei/v1/subscription/unsubscribe").size() == 1);
 }
 
-TEST_CASE("player: signed out, the row has Play, Comments, Channel and Settings; the votes in the channel line") {
+TEST_CASE("player: signed out, the row has Play, Comments, Subscribe (on the console), Channel and Settings; the votes in the channel line") {
     Shell shell;
     shell.youtube.servePlayableMedia();
     std::string reply = shell.youtube.playerReply({137, 140});
@@ -512,11 +544,18 @@ TEST_CASE("player: signed out, the row has Play, Comments, Channel and Settings;
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
         REQUIRE(picture(shell));
-        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Subscribe", "Channel", "Settings"});
         CHECK(shows(*shell.application, "Lofi Girl \xC2\xB7 19M likes \xC2\xB7 521K dislikes"));
         CHECK(findPressable(shell.application->root(), "Like") == nullptr);
         CHECK(findPressable(shell.application->root(), "Save") == nullptr);
-        CHECK(findPressable(shell.application->root(), "Subscribe") == nullptr);
+        // without an account the bell follows the channel on the console, and nothing is sent
+        pressAnywhere(shell, "Subscribe");
+        CHECK(shell.session.library().follows("UCSJ4gkVC6NrvII8umztf0Ow"));
+        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Subscribed", "Channel", "Settings"});
+        CHECK(shell.youtube.requestsTo("/youtubei/v1/subscription/subscribe").empty());
+        REQUIRE(shell.session.library().watched().size() == 1);  // and the video is in the console's history
+        CHECK(shell.session.library().watched()[0].video.id == "dQw4w9WgXcQ");
+        CHECK(shell.session.library().watched()[0].video.channelName == "Lofi Girl");
     }
     SUBCASE("with captions: Subtitles before Settings") {
         reply.insert(reply.size() - 1, R"(,"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":")" +
@@ -526,7 +565,7 @@ TEST_CASE("player: signed out, the row has Play, Comments, Channel and Settings;
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
         REQUIRE(picture(shell));
-        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Channel", "Subtitles", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Subscribe", "Channel", "Subtitles", "Settings"});
         shell.press(Action::Down);
         pressAnywhere(shell, "Subtitles");
         REQUIRE(shell.application->hasModal());
@@ -557,7 +596,7 @@ TEST_CASE("player: From the start after Play when resumed; the queue before Chan
         shell.session.progress().set("dQw4w9WgXcQ", 125, 600, 2);
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
-        CHECK(rowLabels(shell) == Labels{"Play", "From the start", "Comments", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "From the start", "Comments", "Subscribe", "Channel", "Settings"});
     }
     SUBCASE("a queue") {
         youtube::Video queued;
@@ -566,7 +605,7 @@ TEST_CASE("player: From the start after Play when resumed; the queue before Chan
         shell.session.watchQueue().push_back(queued);
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
-        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Queue (1)", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Subscribe", "Queue (1)", "Channel", "Settings"});
         shell.press(Action::Down);
         pressAnywhere(shell, "Queue (1)");
         REQUIRE(shell.application->hasModal());
@@ -584,7 +623,7 @@ TEST_CASE("player: From the start after Play when resumed; the queue before Chan
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
         picture(shell);
-        CHECK(rowLabels(shell) == Labels{"Play", "Live chat", "Comments", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Live chat", "Comments", "Subscribe", "Channel", "Settings"});
         CHECK(shows(*shell.application, "LIVE"));
         CHECK_FALSE(showsSomewhere(*shell.application, "Ends at"));
         CHECK_FALSE(showsSomewhere(*shell.application, "0:00"));

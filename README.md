@@ -37,6 +37,7 @@ No ads, sponsor segments skipped, your account if you want it.</p>
 - **Your account, if you want it:** sign in with a code on your phone for your recommendations, subscriptions,
   history, watch later and playlists; like, subscribe, save; what you watch goes into your YouTube history (a
   setting turns it off).
+- **Or no account at all:** follow channels and keep a history on the console only, tied to no Google account.
 - **Live chat** beside a live stream, and **comments** beside a video, with dislike counts from
   [Return YouTube Dislike](https://returnyoutubedislike.com).
 - **Shorts only when you want them:** a setting hides them everywhere but in search.

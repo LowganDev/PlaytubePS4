@@ -262,6 +262,8 @@ TEST_CASE("player: the bot check is told from an age gate, a private video and a
         "reason":"Connectez-vous pour confirmer votre \u00e2ge","desktopLegacyAgeGateReason":1}})");
     REQUIRE(age.ok());
     CHECK_FALSE(age.value().botCheck);
+    CHECK(age.value().ageGate);
+    CHECK_FALSE(bot.value().ageGate);
     const auto priv = parsePlayer(R"({"playabilityStatus":{"status":"LOGIN_REQUIRED",
         "messages":["Cette vid\u00e9o est priv\u00e9e."]}})");
     REQUIRE(priv.ok());

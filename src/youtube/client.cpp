@@ -99,6 +99,17 @@ core::Error cancelled() { return core::makeError(core::ErrorKind::Cancelled, "ca
 Client::Client(const net::HttpClient& http, Endpoints endpoints, std::string hl, std::string gl)
     : http_(http), endpoints_(std::move(endpoints)), hl_(std::move(hl)), gl_(std::move(gl)) {}
 
+void Client::setLocale(std::string hl, std::string gl) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    hl_ = std::move(hl);
+    gl_ = std::move(gl);
+}
+
+std::pair<std::string, std::string> Client::locale() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {hl_, gl_};
+}
+
 core::Result<std::string> Client::post(const ClientProfile& profile, const char* endpoint, const Fields& fields,
                                        const std::string& accessToken, const core::CancelToken& cancel,
                                        const Fields& json) const {
@@ -110,7 +121,8 @@ core::Result<std::string> Client::post(const ClientProfile& profile, const char*
     json::Writer body;
     body.object().key("context").object().key("client").object();
     body.key("clientName").value(profile.name).key("clientVersion").value(profile.version);
-    body.key("hl").value(hl_).key("gl").value(gl_);
+    const auto [hl, gl] = locale();
+    body.key("hl").value(hl).key("gl").value(gl);
     for (const auto& field : profile.context) {
         body.key(field.first).value(field.second);
     }
@@ -224,7 +236,7 @@ core::Result<VideoPage> Client::searchMore(const std::string& continuation, cons
 core::Result<std::vector<std::string>> Client::suggestions(const std::string& text,
                                                            const core::CancelToken& cancel) const {
     const std::string url = endpoints_.suggest + "/complete/search?client=youtube-lr&ds=yt&xhr=t&oe=utf-8&hl=" +
-                            net::urlEncode(hl_) + "&gl=" + net::urlEncode(gl_) + "&q=" + net::urlEncode(text);
+                            net::urlEncode(locale().first) + "&gl=" + net::urlEncode(locale().second) + "&q=" + net::urlEncode(text);
     return parsed<std::vector<std::string>>(get(url, kWebAgent, cancel), parseSuggestions);
 }
 
@@ -236,6 +248,20 @@ core::Result<ChannelPage> Client::channel(const std::string& channelId, const co
         page.value().channel.id = channelId;
     }
     return page;
+}
+
+core::Result<std::vector<FeedVideo>> Client::channelFeed(const std::string& channelId,
+                                                         const core::CancelToken& cancel) const {
+    for (const char c : channelId) {  // an id only: it goes into the address
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            return core::makeError(core::ErrorKind::BadResponse, "channel feed: not a channel id");
+        }
+    }
+    auto reply = get(endpoints_.youtube + "/feeds/videos.xml?channel_id=" + channelId, kWebAgent, cancel);
+    if (!reply.ok()) {
+        return reply.error();
+    }
+    return parseChannelFeed(reply.value());
 }
 
 core::Result<VideoPage> Client::channelTab(const std::string& channelId, ChannelTab tab,
@@ -283,7 +309,7 @@ core::Result<VideoPage> Client::playlist(const std::string& playlistId, const st
 std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHeight, const core::CancelToken& cancel,
                                            std::optional<std::string>& reason,
                                            std::optional<core::Error>& failure, bool& setback,
-                                           bool& blocked) const {
+                                           bool& blocked, bool& ageGate) const {
     setback = false;
     // Clients the bot check refused a moment ago are left alone; when all are, the first is asked alone (its
     // answer tells whether the block lifted)
@@ -327,6 +353,11 @@ std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHe
             }
             if (!reason || reason->empty()) {
                 reason = reply.value().reason;  // the first words YouTube gave
+            }
+            if (reply.value().ageGate) {  // every client answers the same (checked 2026-12-02): no use asking on
+                ageGate = true;
+                setback = false;
+                return std::nullopt;
             }
             continue;
         }
@@ -376,7 +407,8 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
     std::optional<core::Error> failure;
     bool setback = false;
     bool blocked = false;  // a client was refused by the bot check
-    auto chosen = fromClients(videoId, maxHeight, cancel, reason, failure, setback, blocked);
+    bool ageGate = false;  // the video is age-restricted
+    auto chosen = fromClients(videoId, maxHeight, cancel, reason, failure, setback, blocked, ageGate);
     // YouTube stops honouring a visitor id after some hours: the clients' HD files are refused and some clients
     // refused ("not a robot"); only a muxed 360p may still come. A new id brings the quality back.
     const bool fellBack = chosen && setback && !chosen->live && chosen->audio.empty() && chosen->height < maxHeight;
@@ -385,7 +417,7 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
         std::lock_guard<std::mutex> lock(mutex_);
         visitorRested = now() >= visitorRestUntil_;
     }
-    if (keptVisitor && visitorRested && !cancel.cancelled() && ((!chosen && reason) || fellBack)) {
+    if (keptVisitor && visitorRested && !ageGate && !cancel.cancelled() && ((!chosen && reason) || fellBack)) {
         if (chosen) {
             PF_LOG_INFO("youtube: %dp only, trying a new visitor id", chosen->height);
         } else {
@@ -397,7 +429,7 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
         }
         std::optional<std::string> againReason;
         std::optional<core::Error> againFailure;
-        auto again = fromClients(videoId, maxHeight, cancel, againReason, againFailure, setback, blocked);
+        auto again = fromClients(videoId, maxHeight, cancel, againReason, againFailure, setback, blocked, ageGate);
         if (again && (!chosen || again->height > chosen->height || !again->audio.empty())) {
             chosen = std::move(again);
         } else {
@@ -431,7 +463,10 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
     }
     if (reason) {
         // YouTube's own words, maybe none
-        return core::makeError(blocked ? core::ErrorKind::Blocked : core::ErrorKind::Server, *reason);
+        return core::makeError(ageGate   ? core::ErrorKind::AgeRestricted
+                               : blocked ? core::ErrorKind::Blocked
+                                         : core::ErrorKind::Server,
+                               *reason);
     }
     if (failure) {
         return *failure;  // no client answered: the network, not YouTube

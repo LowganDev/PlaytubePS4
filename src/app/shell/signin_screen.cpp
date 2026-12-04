@@ -1,3 +1,5 @@
+#include <chrono>
+#include <thread>
 #include <memory>
 #include <string>
 
@@ -132,12 +134,14 @@ private:
             },
             [this](bool) {
                 auto done = done_;
+                AppSession* shared = &session_;  // (the session outlives this screen)
                 if (ui::Application* app = ui::Application::current()) {
                     app->pop();  // this screen is gone after this line
                 }
                 if (done) {
                     done();
                 }
+                offerLocalSubscriptions(*shared);
             });
     }
 
@@ -162,6 +166,71 @@ private:
 };
 
 }  // namespace
+
+int addSubscriptions(AppSession& session, const std::vector<std::string>& channels, int pauseMs,
+                     const core::CancelToken& cancel) {
+    int added = 0;
+    for (std::size_t i = 0; i < channels.size() && !cancel.cancelled(); ++i) {
+        const std::string& id = channels[i];
+        const auto done = session.signedIn<core::Unit>(
+            [&](const std::string& token) { return session.youtube().setSubscribed(id, true, token, cancel); }, cancel);
+        if (done.ok()) {
+            ++added;
+        } else {
+            PF_LOG_WARN("subscriptions from the console: %s", done.error().message.c_str());
+            if (done.error().kind == core::ErrorKind::Unauthorized || done.error().kind == core::ErrorKind::Network ||
+                done.error().kind == core::ErrorKind::Timeout) {
+                break;
+            }
+        }
+        for (int waited = 0; waited < pauseMs && i + 1 < channels.size() && !cancel.cancelled(); waited += 50) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));  // in slices: the app may be closing
+        }
+    }
+    return added;
+}
+
+void offerLocalSubscriptions(AppSession& session) {
+    ui::Application* app = ui::Application::current();
+    if (app == nullptr || !session.account().signedIn() || session.library().channels().empty() ||
+        session.library().offered()) {
+        return;
+    }
+    session.library().setOffered();  // answered or not: not asked again until another channel is followed
+    session.library().save();
+    std::vector<std::string> channels;
+    for (const LocalChannel& channel : session.library().channels()) {
+        channels.push_back(channel.id);
+    }
+    AppSession* shared = &session;
+    const std::string count = std::to_string(channels.size());
+    app->showModal(ui::makeDialog(
+        ui::tr("signin.local.title"), ui::tr("signin.local.text", {count}),
+        {{ui::tr("signin.local.add"),
+          [shared, channels] {
+              ui::Application* current = ui::Application::current();
+              if (current == nullptr) {
+                  return;
+              }
+              current->toast(ui::tr("signin.local.adding"));
+              const std::string total = std::to_string(channels.size());
+              const auto say = [total](int added) {
+                  if (ui::Application* now = ui::Application::current()) {
+                      now->toast(ui::tr("signin.local.added", {std::to_string(added), total}), 5000);
+                  }
+              };
+              if (shared->synchronous) {
+                  say(addSubscriptions(*shared, channels, 0));
+                  return;
+              }
+              // half a second apart: a burst of account requests is what YouTube's bot check looks for
+              const core::CancelToken closing = shared->closing();
+              core::runAsync<int>(shared->transfers(), current->mainQueue(),
+                                  [shared, channels, closing] { return addSubscriptions(*shared, channels, 500, closing); },
+                                  say, closing);
+          }},
+         {ui::tr("signin.local.keep"), [] {}}}));
+}
 
 void openSignIn(AppSession& session, std::function<void()> done) {
     if (ui::Application* app = ui::Application::current()) {

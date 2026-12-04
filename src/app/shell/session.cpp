@@ -66,6 +66,10 @@ AppSession::AppSession(net::HttpConfig http, std::string settingsPath, std::stri
 
 void AppSession::startYoutube(const std::string& uiLanguage, youtube::Endpoints endpoints) {
     const YoutubeLocale locale = youtubeLocale(uiLanguage);
+    if (youtube_) {  // another language (the setup): worker threads may be inside the client, it is kept
+        youtube_->setLocale(locale.hl, locale.gl);
+        return;
+    }
     youtube_ = std::make_unique<youtube::Client>(http_, endpoints, locale.hl, locale.gl);
     auth_ = std::make_unique<youtube::Auth>(http_, std::move(endpoints));
 }
@@ -157,6 +161,7 @@ core::WorkerPool& AppSession::transfers() {
 }
 
 void AppSession::stopTransfers() {
+    closing_.cancel();
     if (!transfers_) {
         return;
     }
@@ -298,6 +303,44 @@ void AppSession::applyLogo() {
     }
     core::runAsync<std::shared_ptr<const ui::SvgPicture>>(app->pool(), app->mainQueue(), job, apply,
                                                           core::CancelToken{});
+}
+
+bool AppSession::followLocally(const LocalChannel& channel, bool follow) {
+    bool done = true;
+    if (follow) {
+        done = library_.follow(channel);
+    } else {
+        library_.unfollow(channel.id);
+    }
+    library_.save();
+    return done;
+}
+
+void AppSession::rememberWatched(const youtube::Video& video) {
+    if (account_.signedIn() || !settings_.localHistory) {
+        return;
+    }
+    library_.addWatched(video, now());
+    library_.save();
+}
+
+void AppSession::forgetWatched(const std::string& videoId) {
+    library_.forgetWatched(videoId);
+    library_.save();
+}
+
+std::optional<AppSession::ChannelFeed> AppSession::channelFeed(const std::string& channelId) const {
+    std::lock_guard<std::mutex> lock(feedMutex_);
+    const auto found = channelFeeds_.find(channelId);
+    return found == channelFeeds_.end() ? std::nullopt : std::optional<ChannelFeed>(found->second);
+}
+
+void AppSession::setChannelFeed(const std::string& channelId, std::vector<youtube::FeedVideo> videos, std::int64_t now) {
+    std::lock_guard<std::mutex> lock(feedMutex_);
+    if (channelFeeds_.size() >= 2 * LocalLibrary::kMaxChannels) {
+        channelFeeds_.clear();  // (channels followed and dropped over a long session)
+    }
+    channelFeeds_[channelId] = {std::move(videos), now};
 }
 
 }  // namespace playtube::app

@@ -142,6 +142,15 @@ FakeYouTube::FakeYouTube() {
         std::lock_guard<std::mutex> lock(mutex_);
         res.set_content(releasePackage_, "application/octet-stream");
     });
+    // a channel's public feed (the subscriptions kept on the console); "UCgone…" has none
+    http.Get("/feeds/videos.xml", [this](const httplib::Request& req, httplib::Response& res) {
+        record(req);
+        if (req.get_param_value("channel_id").rfind("UCgone", 0) == 0) {
+            res.status = 404;
+            return;
+        }
+        res.set_content(youtubeFixture("channel_feed.xml"), "text/xml");
+    });
     http.Get("/sw.js_data", [this](const httplib::Request& req, httplib::Response& res) {
         record(req);
         std::lock_guard<std::mutex> lock(mutex_);

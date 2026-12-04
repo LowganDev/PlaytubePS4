@@ -221,9 +221,38 @@ public:
                 openSignIn(*shared, [shared] { openTab(*shared, Tab::Settings); });
             });
         }
+        if (!session_.account().signedIn()) {
+            // without an account: what is kept on the console
+            localHistory_ = column->add<ui::ValueRow>(ui::tr("settings.local_history"),
+                                                      onOff(session_.settings().localHistory), [this] {
+                session_.settings().localHistory = !session_.settings().localHistory;
+                session_.saveSettings();
+                localHistory_->setValue(onOff(session_.settings().localHistory));
+            });
+            column->add<ui::ValueRow>(ui::tr("settings.local_history.clear"), "", [this] {
+                ui::Application::current()->showModal(ui::makeDialog(
+                    ui::tr("settings.local_history.clear"), ui::tr("settings.local_history.confirm"),
+                    {{ui::tr("settings.local_history.clear"),
+                      [this] {
+                          session_.library().clearWatched();
+                          session_.library().save();
+                          ui::Application::current()->toast(ui::tr("settings.local_history.cleared"));
+                      }},
+                     {ui::tr("ui.cancel"), [] {}}}));
+            });
+        }
 
         addHeading(*column, ui::tr("settings.about"));
         column->add<ui::ValueRow>(ui::tr("settings.version"), core::version(), nullptr);
+        column->add<ui::ValueRow>(ui::tr("settings.setup"), "", [shared] {
+            ui::Application::current()->replace(makeSetup(*shared));
+        });
+        crashReports_ = column->add<ui::ValueRow>(ui::tr("settings.crash_reports"), "", [this] {
+            session_.settings().crashReports = !session_.settings().crashReports;
+            session_.saveSettings();
+            crashReports_->setValue(ui::tr(session_.settings().crashReports ? "settings.on" : "settings.off"));
+        });
+        crashReports_->setValue(ui::tr(session_.settings().crashReports ? "settings.on" : "settings.off"));
         update_ = column->add<ui::ValueRow>(ui::tr("settings.update"), "", [this] { pressUpdate(); });
         refreshUpdate();
         if (session_.update) {
@@ -499,6 +528,8 @@ private:
     ui::ValueRow* shorts_ = nullptr;
     ui::ValueRow* logo_ = nullptr;
     ui::ValueRow* subtitleBackground_ = nullptr;
+    ui::ValueRow* crashReports_ = nullptr;
+    ui::ValueRow* localHistory_ = nullptr;
     bool downloading_ = false;
     bool ready_ = false;  // the package is in /data/pkg
     UpdateBanner* banner_ = nullptr;
