@@ -4,10 +4,13 @@
 #include <set>
 
 #include "core/json.hpp"
+#include "core/utf.hpp"
 
 namespace playtube::youtube {
 
 namespace {
+
+constexpr std::size_t kMaxDescription = 16 * 1024;  // bytes of a video's description kept
 
 namespace json = core::json;
 using V = yyjson_val*;
@@ -546,6 +549,13 @@ core::Result<NextReply> parseNext(std::string_view text) {
             }
         }
     });
+    // how many watched it and when it came out: the web page's header, or the TV page's
+    V about = first(doc->root(), "videoPrimaryInfoRenderer");
+    if (about == nullptr) {
+        about = first(doc->root(), "videoMetadataRenderer");
+    }
+    reply.viewsText = readText(at(at(at(about, "viewCount"), "videoViewCountRenderer"), "viewCount"));
+    reply.dateText = readText(at(about, "dateText"));
     if (V owner = first(doc->root(), "videoOwnerRenderer")) {
         reply.owner.name = readText(at(owner, "title"));
         reply.owner.id = json::string(
@@ -653,6 +663,7 @@ core::Result<PlayerReply> parsePlayer(std::string_view text) {
     reply.ageGate = json::string(status, "status") == "LOGIN_REQUIRED" && at(status, "desktopLegacyAgeGateReason") != nullptr;
     V details = at(root, "videoDetails");
     reply.title = json::string(details, "title");
+    reply.description = core::cleanUtf8(json::string(details, "shortDescription"), kMaxDescription);
     reply.channelId = json::string(details, "channelId");
     reply.durationSeconds = static_cast<int>(boundedNumber(json::string(details, "lengthSeconds"), kMaxSeconds));
     reply.live = json::boolean(details, "isLive", false);

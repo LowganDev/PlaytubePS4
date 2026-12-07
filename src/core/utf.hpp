@@ -18,6 +18,7 @@ void appendCodePoint(std::string& out, char32_t codePoint);
 std::size_t previousCodePointStart(std::string_view text, std::size_t end);
 
 // `text` without emoji and pictographic symbols (no font of the app has them), spaces left around them merged;
+// the small triangles the fonts lack as the large ones they have;
 // styled Latin letters and digits (mathematical bold, script…, fullwidth) as plain ones.
 std::string withoutEmoji(std::string_view text);
 

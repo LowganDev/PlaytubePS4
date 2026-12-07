@@ -158,6 +158,7 @@
   "settings.autoplay": "Автовідтворення",
   "player.next": "Далі",
   "player.next_in": "Через {0} с",
+  "player.suggestions": "Рекомендації",
   "player.play": "Відтворити",
   "player.pause": "Пауза",
   "player.quality": "Якість",
@@ -181,6 +182,8 @@
   "player.like": "Подобається",
   "player.dislike": "Не подобається",
   "player.comments": "Коментарі",
+  "player.description": "Опис",
+  "player.description.none": "У цього відео немає опису.",
   "player.live_chat": "Чат трансляції",
   "player.live_chat_off": "Чат у цій трансляції вимкнено.",
   "player.live_chat_failed": "Чат не відповів. Пробуємо знову…",
@@ -284,6 +287,9 @@
   "queue.title": "Черга",
   "queue.clear": "Очистити чергу",
   "settings.logo": "Логотип",
+  "settings.interface_size": "Розмір інтерфейсу",
+  "settings.interface_size.normal": "Звичайний",
+  "settings.interface_size.large": "Великий",
   "settings.accent.white": "Білий",
   "player.settings": "Налаштування"
 }

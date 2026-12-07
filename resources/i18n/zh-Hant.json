@@ -146,6 +146,7 @@
   "settings.autoplay": "自動播放",
   "player.next": "即將播放",
   "player.next_in": "{0} 秒後",
+  "player.suggestions": "推薦",
   "player.play": "播放",
   "player.pause": "暫停",
   "player.quality": "畫質",
@@ -169,6 +170,8 @@
   "player.like": "喜歡",
   "player.dislike": "不喜歡",
   "player.comments": "留言",
+  "player.description": "說明",
+  "player.description.none": "這部影片沒有說明。",
   "player.live_chat": "即時聊天",
   "player.live_chat_off": "此直播已關閉聊天。",
   "player.live_chat_failed": "聊天沒有回應，正在重試…",
@@ -272,6 +275,9 @@
   "queue.title": "佇列",
   "queue.clear": "清空佇列",
   "settings.logo": "標誌",
+  "settings.interface_size": "介面大小",
+  "settings.interface_size.normal": "標準",
+  "settings.interface_size.large": "大",
   "settings.accent.white": "白色",
   "player.settings": "設定"
 }

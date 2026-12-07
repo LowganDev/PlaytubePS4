@@ -26,6 +26,7 @@ struct Streams {
     std::string userAgent;  // the files only answer to the client that asked for them
     std::string client;     // "VISIONOS", "ANDROID_VR", ..., "Invidious"
     std::string title;      // the video's, from the same reply
+    std::string description;  // and its uploader's text
     std::string channelId;
     int height = 0;
     bool live = false;

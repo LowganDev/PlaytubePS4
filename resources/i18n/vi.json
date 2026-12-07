@@ -146,6 +146,7 @@
   "settings.autoplay": "Tự động phát",
   "player.next": "Tiếp theo",
   "player.next_in": "Sau {0} giây",
+  "player.suggestions": "Đề xuất",
   "player.play": "Phát",
   "player.pause": "Tạm dừng",
   "player.quality": "Chất lượng",
@@ -169,6 +170,8 @@
   "player.like": "Thích",
   "player.dislike": "Không thích",
   "player.comments": "Bình luận",
+  "player.description": "Mô tả",
+  "player.description.none": "Video này không có mô tả.",
   "player.live_chat": "Trò chuyện trực tiếp",
   "player.live_chat_off": "Tính năng trò chuyện đã tắt cho buổi phát này.",
   "player.live_chat_failed": "Trò chuyện không phản hồi. Đang thử lại…",
@@ -272,6 +275,9 @@
   "queue.title": "Hàng đợi",
   "queue.clear": "Xóa hàng đợi",
   "settings.logo": "Biểu trưng",
+  "settings.interface_size": "Kích thước giao diện",
+  "settings.interface_size.normal": "Bình thường",
+  "settings.interface_size.large": "Lớn",
   "settings.accent.white": "Trắng",
   "player.settings": "Cài đặt"
 }

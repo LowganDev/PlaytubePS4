@@ -34,6 +34,7 @@ struct Settings {
     bool setupDone = false;               // the first-launch setup was passed (or the install is older than it)
     bool localHistory = true;             // signed out: videos watched are listed on the console (Library)
     bool watchHistory = true;             // signed in: videos watched go into the account's YouTube history
+    bool largeInterface = true;           // the cards' size: large (three across) or normal (four across)
     std::string logo = "playtube";        // the header's logo: "playtube", or "youtube" (fetched from YouTube)
 };
 

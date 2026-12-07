@@ -41,7 +41,14 @@ public:
     std::string pressed;
 };
 
+// these cases count in lines of four cards: the normal interface size, for their duration
+struct NormalCards {
+    NormalCards() { app::setLargeCards(false); }
+    ~NormalCards() { app::setLargeCards(true); }
+};
+
 struct GridShell {
+    NormalCards size;
     Shell shell;
     GridScreen* screen = nullptr;
     int calls = 0;
@@ -118,4 +125,39 @@ TEST_CASE("video pages: a page for a replaced list is dropped; a failed page is 
     CHECK(g.screen->pages->count() == 15);
     g.shell.press(Action::Right);
     CHECK(g.calls == 3);  // no continuation: the end
+}
+
+TEST_CASE("interface size: large by default, three cards a line; normal, four; the player's suggestions stay compact") {
+    CHECK(app::largeCards());
+    const ui::Size large = app::videoCardSize();
+    CHECK(3 * large.width + 2 * ui::theme().cardGap <= 1920 - 2 * ui::theme().marginSide);
+    CHECK(4 * large.width + 3 * ui::theme().cardGap > 1920 - 2 * ui::theme().marginSide);
+    const ui::Size compact = app::videoCardSize(true);
+    {
+        NormalCards normal;
+        CHECK_FALSE(app::largeCards());
+        CHECK(app::videoCardSize().width == compact.width);
+        CHECK(app::videoCardSize().height == compact.height);
+        CHECK(4 * compact.width + 3 * ui::theme().cardGap <= 1920 - 2 * ui::theme().marginSide);
+    }
+    CHECK(large.width > compact.width);
+    CHECK(large.height > compact.height);
+}
+
+TEST_CASE("the home's topic rows keep the videos: no channel, no playlist") {
+    std::vector<youtube::Video> list(5);
+    list[0].id = "a";
+    list[1].id = "UCchannel";
+    list[1].isChannel = true;
+    list[2].id = "b";
+    list[2].live = true;
+    list[3].id = "PLlist";
+    list[3].playlist = true;
+    list[4].id = "c";
+    list[4].isShort = true;
+    app::keepVideos(list);
+    REQUIRE(list.size() == 3);
+    CHECK(list[0].id == "a");
+    CHECK(list[1].id == "b");
+    CHECK(list[2].id == "c");
 }

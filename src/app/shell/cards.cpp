@@ -1,5 +1,6 @@
 #include "app/shell/cards.hpp"
 
+#include <cmath>
 #include <nanovg.h>
 
 #include <algorithm>
@@ -19,9 +20,17 @@ namespace playtube::app {
 
 namespace {
 
-constexpr float kImageWidth = 400;
-constexpr float kImageHeight = 225;
-constexpr float kTitleHeight = 64;  // two lines
+// normal: four cards across the screen; large: three (3 x 556 + 2 gaps of 28 fill the 1728 px between the margins)
+constexpr float kNormalWidth = 400;
+constexpr float kLargeWidth = 556;
+constexpr float kLargeText = 1.18f;  // the cards' texts grow less than their pictures
+bool gLarge = true;
+
+// `compact`: the normal size whatever the setting (the player's suggestions, over the video)
+float imageWidth(bool compact) { return gLarge && !compact ? kLargeWidth : kNormalWidth; }
+float imageHeight(bool compact) { return std::roundf(imageWidth(compact) * 9 / 16); }
+float textScale(bool compact) { return gLarge && !compact ? kLargeText : 1.0f; }
+float titleHeight(bool compact) { return std::roundf(64 * textScale(compact)); }  // two lines
 constexpr float kGlowFeather = 50;
 constexpr float kGlowStrength = 0.30f;  // of the accent under the picture (0.45 looked too strong on the console)
 constexpr float kRingWidth = 3;
@@ -61,10 +70,13 @@ int glowSprite(NVGcontext* vg, int width, int height) {
 
 }  // namespace
 
-ui::Size videoCardSize() {
-    const float small = ui::theme().fontSmall * 1.3f;
-    return {kImageWidth, kImageHeight + 12 + kTitleHeight + 4 + small + 2 + small};
+ui::Size videoCardSize(bool compact) {
+    const float small = std::roundf(ui::theme().fontSmall * textScale(compact) * 1.3f);
+    return {imageWidth(compact), imageHeight(compact) + 12 + titleHeight(compact) + 4 + small + 2 + small};
 }
+
+void setLargeCards(bool large) { gLarge = large; }
+bool largeCards() { return gLarge; }
 
 std::string videoMeta(const youtube::Video& video) {
     if (video.viewsText.empty() || video.publishedText.empty()) {
@@ -132,12 +144,12 @@ void WatchedBar::draw(NVGcontext* vg) const {
     nvgFill(vg);
 }
 
-VideoCard::VideoCard(bool channelButton) : ui::Box(ui::Axis::Column) {
+VideoCard::VideoCard(bool channelButton, bool compact) : ui::Box(ui::Axis::Column) {
     focusable = true;
     drawsOwnFocus = true;
     auto* picture = add<ui::Stack>();
-    picture->width = ui::SizeSpec::fixed(kImageWidth);
-    picture->height = ui::SizeSpec::fixed(kImageHeight);
+    picture->width = ui::SizeSpec::fixed(imageWidth(compact));
+    picture->height = ui::SizeSpec::fixed(imageHeight(compact));
     picture->horizontal = ui::CrossAlign::End;
     picture->vertical = ui::CrossAlign::End;
     picture->clip = true;
@@ -150,16 +162,16 @@ VideoCard::VideoCard(bool channelButton) : ui::Box(ui::Axis::Column) {
     badge_->padding = {2, 8, 2, 8};
     badge_->margin = {0, 10, 10, 0};
     badge_->cornerRadius = 6;
-    title_ = add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::SemiBold});
+    title_ = add<ui::Label>("", ui::FontStyle{std::roundf(ui::theme().fontBody * textScale(compact)), ui::FontWeight::SemiBold});
     title_->width = ui::SizeSpec::fill();
-    title_->height = ui::SizeSpec::fixed(kTitleHeight);
+    title_->height = ui::SizeSpec::fixed(titleHeight(compact));
     title_->maxLines = 2;
     title_->margin.top = 12;
-    channel_ = add<ui::Label>("", ui::FontStyle{ui::theme().fontSmall, ui::FontWeight::Regular});
+    channel_ = add<ui::Label>("", ui::FontStyle{std::roundf(ui::theme().fontSmall * textScale(compact)), ui::FontWeight::Regular});
     channel_->width = ui::SizeSpec::fill();
     channel_->margin.top = 4;
     channel_->color = ui::theme().textSecondary;
-    meta_ = add<ui::Label>("", ui::FontStyle{ui::theme().fontSmall, ui::FontWeight::Regular});
+    meta_ = add<ui::Label>("", ui::FontStyle{std::roundf(ui::theme().fontSmall * textScale(compact)), ui::FontWeight::Regular});
     meta_->width = ui::SizeSpec::fill();
     meta_->margin.top = 2;
     meta_->color = ui::theme().textSecondary;
@@ -337,10 +349,12 @@ void VideoCard::draw(NVGcontext* vg) const {
     nvgRestore(vg);
 }
 
-VideosSource::VideosSource(std::vector<youtube::Video> videos, Action onPress, Action onChannel)
-    : videos_(std::move(videos)), onPress_(std::move(onPress)), onChannel_(std::move(onChannel)) {}
+VideosSource::VideosSource(std::vector<youtube::Video> videos, Action onPress, Action onChannel, bool compact)
+    : videos_(std::move(videos)), onPress_(std::move(onPress)), onChannel_(std::move(onChannel)), compact_(compact) {}
 
-std::unique_ptr<ui::View> VideosSource::create() { return std::make_unique<VideoCard>(onChannel_ != nullptr); }
+std::unique_ptr<ui::View> VideosSource::create() {
+    return std::make_unique<VideoCard>(onChannel_ != nullptr, compact_);
+}
 
 void VideosSource::bind(ui::View& view, int index) {
     auto& card = static_cast<VideoCard&>(view);
@@ -376,10 +390,16 @@ void VideosSource::bind(ui::View& view, int index) {
                                 : std::function<void()>();
 }
 
+void keepVideos(std::vector<youtube::Video>& videos) {
+    videos.erase(std::remove_if(videos.begin(), videos.end(),
+                                [](const youtube::Video& video) { return video.isChannel || video.playlist; }),
+                 videos.end());
+}
+
 ui::HList* addVideoRow(ui::Box& column, const std::string& title) {
     auto* section = column.add<ui::Box>(ui::Axis::Column);
     section->width = ui::SizeSpec::fill();
-    section->gap = 18;
+    section->gap = largeCards() ? 28 : 18;  // the grown focused card stays clear of the row's title
     section->add<ui::Label>(title, headingText());
     auto* row = section->add<ui::HList>(videoCardSize(), ui::theme().cardGap);
     // room around the cards for the grown focused card and its glow, taken from the margins
@@ -389,7 +409,7 @@ ui::HList* addVideoRow(ui::Box& column, const std::string& title) {
 }
 
 ui::Grid* addVideoGrid(ui::Box& column) {
-    auto* grid = column.add<ui::Grid>(videoCardSize(), ui::theme().cardGap, 4);
+    auto* grid = column.add<ui::Grid>(videoCardSize(), ui::theme().cardGap, largeCards() ? 3 : 4);
     grid->width = ui::SizeSpec::fill();
     grid->height = ui::SizeSpec::fill();
     grid->padding = ui::Insets::all(56);

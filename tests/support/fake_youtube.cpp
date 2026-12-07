@@ -438,7 +438,7 @@ std::string FakeYouTube::playerReply(std::initializer_list<int> itags) const {
                    "\"" +
                    (heightOf(itag) > 0 ? R"(,"height":)" + std::to_string(heightOf(itag)) : std::string()) + "}";
     }
-    return R"({"playabilityStatus":{"status":"OK"},"videoDetails":{"title":"Demo","lengthSeconds":"213"},)"
+    return R"({"playabilityStatus":{"status":"OK"},"videoDetails":{"title":"Demo","lengthSeconds":"213","shortDescription":"A demo clip.\nMade for the tests.\n\nSecond part."},)"
            R"("streamingData":{"adaptiveFormats":[)" + formats + "]}}";
 }
 

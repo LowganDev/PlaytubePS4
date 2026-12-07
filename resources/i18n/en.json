@@ -146,6 +146,7 @@
   "settings.autoplay": "Autoplay",
   "player.next": "Up next",
   "player.next_in": "In {0} s",
+  "player.suggestions": "Suggestions",
   "player.play": "Play",
   "player.pause": "Pause",
   "player.quality": "Quality",
@@ -169,6 +170,8 @@
   "player.like": "Like",
   "player.dislike": "Dislike",
   "player.comments": "Comments",
+  "player.description": "Description",
+  "player.description.none": "This video has no description.",
   "player.live_chat": "Live chat",
   "player.live_chat_off": "The chat is off for this stream.",
   "player.live_chat_failed": "The chat did not answer. Trying again…",
@@ -272,6 +275,9 @@
   "queue.title": "Queue",
   "queue.clear": "Clear the queue",
   "settings.logo": "Logo",
+  "settings.interface_size": "Interface size",
+  "settings.interface_size.normal": "Normal",
+  "settings.interface_size.large": "Large",
   "settings.accent.white": "White",
   "player.settings": "Settings"
 }

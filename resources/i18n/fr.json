@@ -146,6 +146,7 @@
   "settings.autoplay": "Lecture automatique",
   "player.next": "À suivre",
   "player.next_in": "Dans {0} s",
+  "player.suggestions": "Suggestions",
   "player.play": "Lecture",
   "player.pause": "Pause",
   "player.quality": "Qualité",
@@ -169,6 +170,8 @@
   "player.like": "J'aime",
   "player.dislike": "Je n'aime pas",
   "player.comments": "Commentaires",
+  "player.description": "Description",
+  "player.description.none": "Cette vidéo n'a pas de description.",
   "player.live_chat": "Chat en direct",
   "player.live_chat_off": "Le chat est désactivé pour ce direct.",
   "player.live_chat_failed": "Le chat n'a pas répondu. Nouvel essai…",
@@ -272,6 +275,9 @@
   "queue.title": "File d'attente",
   "queue.clear": "Vider la file",
   "settings.logo": "Logo",
+  "settings.interface_size": "Taille de l'interface",
+  "settings.interface_size.normal": "Normale",
+  "settings.interface_size.large": "Grande",
   "settings.accent.white": "Blanc",
   "player.settings": "Paramètres"
 }

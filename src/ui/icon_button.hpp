@@ -19,6 +19,7 @@ enum class Icon {
     Dislike,
     DislikeFilled,
     Comments,
+    Description,
     LiveChat,
     Save,
     Bell,

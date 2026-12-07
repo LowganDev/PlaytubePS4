@@ -152,6 +152,7 @@
   "settings.autoplay": "Automatické přehrávání",
   "player.next": "Další",
   "player.next_in": "Za {0} s",
+  "player.suggestions": "Návrhy",
   "player.play": "Přehrát",
   "player.pause": "Pozastavit",
   "player.quality": "Kvalita",
@@ -175,6 +176,8 @@
   "player.like": "Líbí se mi",
   "player.dislike": "Nelíbí se mi",
   "player.comments": "Komentáře",
+  "player.description": "Popis",
+  "player.description.none": "Toto video nemá popis.",
   "player.live_chat": "Živý chat",
   "player.live_chat_off": "Chat je u tohoto přenosu vypnutý.",
   "player.live_chat_failed": "Chat neodpověděl. Zkouší se znovu…",
@@ -278,6 +281,9 @@
   "queue.title": "Fronta",
   "queue.clear": "Vyprázdnit frontu",
   "settings.logo": "Logo",
+  "settings.interface_size": "Velikost rozhraní",
+  "settings.interface_size.normal": "Normální",
+  "settings.interface_size.large": "Velká",
   "settings.accent.white": "Bílá",
   "player.settings": "Nastavení"
 }

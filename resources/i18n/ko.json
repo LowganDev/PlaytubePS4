@@ -146,6 +146,7 @@
   "settings.autoplay": "자동재생",
   "player.next": "다음 동영상",
   "player.next_in": "{0}초 후",
+  "player.suggestions": "추천",
   "player.play": "재생",
   "player.pause": "일시정지",
   "player.quality": "화질",
@@ -169,6 +170,8 @@
   "player.like": "좋아요",
   "player.dislike": "싫어요",
   "player.comments": "댓글",
+  "player.description": "설명",
+  "player.description.none": "이 동영상에는 설명이 없습니다.",
   "player.live_chat": "실시간 채팅",
   "player.live_chat_off": "이 스트림은 채팅이 꺼져 있습니다.",
   "player.live_chat_failed": "채팅이 응답하지 않았습니다. 다시 시도하는 중…",
@@ -272,6 +275,9 @@
   "queue.title": "대기열",
   "queue.clear": "대기열 비우기",
   "settings.logo": "로고",
+  "settings.interface_size": "화면 크기",
+  "settings.interface_size.normal": "보통",
+  "settings.interface_size.large": "크게",
   "settings.accent.white": "흰색",
   "player.settings": "설정"
 }

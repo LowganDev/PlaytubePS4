@@ -158,6 +158,7 @@
   "settings.autoplay": "Автовоспроизведение",
   "player.next": "Далее",
   "player.next_in": "Через {0} с",
+  "player.suggestions": "Рекомендации",
   "player.play": "Воспроизвести",
   "player.pause": "Пауза",
   "player.quality": "Качество",
@@ -181,6 +182,8 @@
   "player.like": "Нравится",
   "player.dislike": "Не нравится",
   "player.comments": "Комментарии",
+  "player.description": "Описание",
+  "player.description.none": "У этого видео нет описания.",
   "player.live_chat": "Чат трансляции",
   "player.live_chat_off": "Чат в этой трансляции отключён.",
   "player.live_chat_failed": "Чат не ответил. Пробуем снова…",
@@ -284,6 +287,9 @@
   "queue.title": "Очередь",
   "queue.clear": "Очистить очередь",
   "settings.logo": "Логотип",
+  "settings.interface_size": "Размер интерфейса",
+  "settings.interface_size.normal": "Обычный",
+  "settings.interface_size.large": "Крупный",
   "settings.accent.white": "Белый",
   "player.settings": "Настройки"
 }

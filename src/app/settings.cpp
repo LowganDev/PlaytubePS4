@@ -99,6 +99,7 @@ Settings loadSettings(const std::string& path) {
     settings.crashSeen = std::max<std::int64_t>(0, core::json::integer(root, "crashSeen", 0));
     settings.shorts = core::json::boolean(root, "shorts", true);
     settings.dearrow = core::json::boolean(root, "dearrow", false);
+    settings.largeInterface = core::json::boolean(root, "largeInterface", true);
     if (core::json::string(root, "logo") == "youtube") {
         settings.logo = "youtube";
     }
@@ -145,6 +146,7 @@ bool saveSettings(const std::string& path, const Settings& settings) {
     writer.key("crashSeen").value(settings.crashSeen);
     writer.key("shorts").value(settings.shorts);
     writer.key("dearrow").value(settings.dearrow);
+    writer.key("largeInterface").value(settings.largeInterface);
     writer.key("logo").value(settings.logo);
     writer.end();
     return core::writeFileAtomic(path, writer.str());

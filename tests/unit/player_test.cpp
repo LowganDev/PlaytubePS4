@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/shell/description_panel.hpp"
 #include "app/shell/chrome.hpp"
 #include "app/shell/player_settings.hpp"
 #include "app/shell/screens.hpp"
@@ -188,6 +189,9 @@ TEST_CASE("player: ↓ puts the focus on Play/Pause, → moves along the row, �
     REQUIRE(focusedIcon(shell) != nullptr);
     CHECK(focusedIcon(shell)->label() == "Comments");
     shell.press(Action::Right);
+    REQUIRE(focusedIcon(shell) != nullptr);
+    CHECK(focusedIcon(shell)->label() == "Description");
+    shell.press(Action::Right);
     shell.press(Action::Right);
     shell.press(Action::Right);
     REQUIRE(focusedIcon(shell) != nullptr);
@@ -218,6 +222,91 @@ TEST_CASE("player: ↓ puts the focus on Play/Pause, → moves along the row, �
     CHECK(shell.application->videoSource() == nullptr);
 }
 
+TEST_CASE("player: \xE2\x86\x93 from the row opens the suggestions; \xE2\x86\x91 and \xE2\x97\x8B go back to the row; a card plays its video") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    CHECK_FALSE(shows(*shell.application, "Suggestions"));
+    shell.press(Action::Down);
+    REQUIRE(focusedIcon(shell) != nullptr);
+    shell.press(Action::Down);  // from the row: the related videos, the focus on the first
+    shell.frames(3);
+    auto* first = dynamic_cast<app::VideoCard*>(shell.application->focus().focused());
+    REQUIRE(first != nullptr);
+    CHECK(shows(*shell.application, "Suggestions"));
+    shell.press(Action::Right);
+    shell.frames(3);
+    auto* second = dynamic_cast<app::VideoCard*>(shell.application->focus().focused());
+    REQUIRE(second != nullptr);
+    CHECK(second != first);
+    shell.press(Action::Down);  // nothing under them
+    CHECK(shell.application->focus().focused() == second);
+    shell.press(Action::Up);
+    shell.frames(3);
+    REQUIRE(focusedIcon(shell) != nullptr);
+    CHECK_FALSE(shows(*shell.application, "Suggestions"));
+    shell.press(Action::Down);
+    shell.frames(3);
+    REQUIRE(dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr);
+    shell.press(Action::Back);  // to the row, not out of the player
+    shell.frames(3);
+    REQUIRE(focusedIcon(shell) != nullptr);
+    CHECK(shell.application->videoSource() != nullptr);
+    // \u25B3 on a card queues it, and the row gets its Queue icon
+    shell.press(Action::Down);
+    shell.frames(3);
+    shell.press(Action::Options);  // the first card (the fake's second is a live, which cannot be queued)
+    CHECK(shell.session.watchQueue().size() == 1);
+    picture(shell);  // a frame of the player
+    shell.press(Action::Up);
+    shell.frames(3);
+    CHECK(findPressable(shell.application->root(), "Queue (1)") != nullptr);
+    shell.session.watchQueue().clear();
+    // a card: its video in place of this one
+    shell.press(Action::Down);
+    shell.frames(3);
+    const std::size_t asked = shell.youtube.requestsTo("/youtubei/v1/player").size();
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    const auto requests = shell.youtube.requestsTo("/youtubei/v1/player");
+    REQUIRE(requests.size() > asked);
+    CHECK(requests.back().body.find("dQw4w9WgXcQ") == std::string::npos);
+    CHECK(shell.application->depth() == 2);  // replaced, not stacked
+}
+
+TEST_CASE("player: Description opens the video's text in a panel; \xE2\x97\x8B goes back to its icon") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    pressAnywhere(shell, "Description");
+    shell.frames(3);
+    REQUIRE(shell.application->hasModal());
+    CHECK(showsSomewhere(*shell.application, "A demo clip."));
+    CHECK(showsSomewhere(*shell.application, "Second part."));
+    CHECK(shell.application->videoSource() != nullptr);  // the video plays on
+    backToIcon(shell, "Description");
+}
+
+TEST_CASE("description: cut in pieces of a few lines at line ends; blank lines between pieces dropped") {
+    using Pieces = std::vector<std::string>;
+    CHECK(app::descriptionPieces("", 3, 100).empty());
+    CHECK(app::descriptionPieces("\n\n", 3, 100).empty());
+    CHECK(app::descriptionPieces("one", 3, 100) == Pieces{"one"});
+    CHECK(app::descriptionPieces("a\nb\nc\nd", 3, 100) == Pieces{"a\nb\nc", "d"});
+    CHECK(app::descriptionPieces("a\nb\nc\n\n\nd\r\ne", 3, 100) == Pieces{"a\nb\nc", "d\ne"});
+    CHECK(app::descriptionPieces("a\n\nb", 3, 100) == Pieces{"a\n\nb"});  // a blank line inside a piece stays
+    CHECK(app::descriptionPieces("aaaa\nbbbb\ncc", 3, 9) == Pieces{"aaaa\nbbbb", "cc"});  // 9 bytes fit
+    CHECK(app::descriptionPieces(std::string(50, 'x'), 3, 10) == Pieces{std::string(50, 'x')});  // one long line
+}
+
 TEST_CASE("player: Settings opens its panel, the values shown; \xE2\x97\x8B goes back to the Settings icon") {
     Shell shell;
     shell.youtube.servePlayableMedia();
@@ -227,7 +316,7 @@ TEST_CASE("player: Settings opens its panel, the values shown; \xE2\x97\x8B goes
     shell.frames(10);
     REQUIRE(picture(shell));
     shell.press(Action::Down);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         shell.press(Action::Right);
     }
     REQUIRE(focusedIcon(shell) != nullptr);
@@ -544,14 +633,14 @@ TEST_CASE("player: signed out, the row has Play, Comments, Subscribe (on the con
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
         REQUIRE(picture(shell));
-        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Subscribe", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Description", "Subscribe", "Channel", "Settings"});
         CHECK(shows(*shell.application, "Lofi Girl \xC2\xB7 19M likes \xC2\xB7 521K dislikes"));
         CHECK(findPressable(shell.application->root(), "Like") == nullptr);
         CHECK(findPressable(shell.application->root(), "Save") == nullptr);
         // without an account the bell follows the channel on the console, and nothing is sent
         pressAnywhere(shell, "Subscribe");
         CHECK(shell.session.library().follows("UCSJ4gkVC6NrvII8umztf0Ow"));
-        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Subscribed", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Description", "Subscribed", "Channel", "Settings"});
         CHECK(shell.youtube.requestsTo("/youtubei/v1/subscription/subscribe").empty());
         REQUIRE(shell.session.library().watched().size() == 1);  // and the video is in the console's history
         CHECK(shell.session.library().watched()[0].video.id == "dQw4w9WgXcQ");
@@ -565,7 +654,7 @@ TEST_CASE("player: signed out, the row has Play, Comments, Subscribe (on the con
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
         REQUIRE(picture(shell));
-        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Subscribe", "Channel", "Subtitles", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Description", "Subscribe", "Channel", "Subtitles", "Settings"});
         shell.press(Action::Down);
         pressAnywhere(shell, "Subtitles");
         REQUIRE(shell.application->hasModal());
@@ -583,7 +672,7 @@ TEST_CASE("player: signed in, Like, Dislike, Save and Subscribe join the row, wi
     app::openVideo(shell.session, "dQw4w9WgXcQ");
     shell.frames(10);
     REQUIRE(picture(shell));
-    CHECK(rowLabels(shell) == Labels{"Play", "Like \xC2\xB7 19\xC2\xA0M", "Dislike \xC2\xB7 521K", "Comments", "Save",
+    CHECK(rowLabels(shell) == Labels{"Play", "Like \xC2\xB7 19\xC2\xA0M", "Dislike \xC2\xB7 521K", "Comments", "Description", "Save",
                                      "Subscribe", "Channel", "Settings"});
     CHECK(shows(*shell.application, "Lofi Girl"));  // the counts are on the buttons
 }
@@ -596,7 +685,7 @@ TEST_CASE("player: From the start after Play when resumed; the queue before Chan
         shell.session.progress().set("dQw4w9WgXcQ", 125, 600, 2);
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
-        CHECK(rowLabels(shell) == Labels{"Play", "From the start", "Comments", "Subscribe", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "From the start", "Comments", "Description", "Subscribe", "Channel", "Settings"});
     }
     SUBCASE("a queue") {
         youtube::Video queued;
@@ -605,7 +694,7 @@ TEST_CASE("player: From the start after Play when resumed; the queue before Chan
         shell.session.watchQueue().push_back(queued);
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
-        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Subscribe", "Queue (1)", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Comments", "Description", "Subscribe", "Queue (1)", "Channel", "Settings"});
         shell.press(Action::Down);
         pressAnywhere(shell, "Queue (1)");
         REQUIRE(shell.application->hasModal());
@@ -623,7 +712,7 @@ TEST_CASE("player: From the start after Play when resumed; the queue before Chan
         app::openVideo(shell.session, "dQw4w9WgXcQ");
         shell.frames(10);
         picture(shell);
-        CHECK(rowLabels(shell) == Labels{"Play", "Live chat", "Comments", "Subscribe", "Channel", "Settings"});
+        CHECK(rowLabels(shell) == Labels{"Play", "Live chat", "Comments", "Description", "Subscribe", "Channel", "Settings"});
         CHECK(shows(*shell.application, "LIVE"));
         CHECK_FALSE(showsSomewhere(*shell.application, "Ends at"));
         CHECK_FALSE(showsSomewhere(*shell.application, "0:00"));

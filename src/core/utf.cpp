@@ -138,9 +138,46 @@ std::string_view utf8Prefix(std::string_view text, std::size_t maxBytes) {
 
 namespace {
 
+// The arrows and geometric shapes (U+2190-21FF, U+25A0-25FF) and the heavy tick that no font of the app has: they
+// would show as empty boxes. (Checked against resources/fonts; the common ones are there: the plain arrows,
+// the squares, circles and large triangles.)
+bool unshipped(char32_t c) {
+    static const char32_t ranges[][2] = {
+        {0x219A, 0x21B7}, {0x21BA, 0x21C3}, {0x21C7, 0x21CA}, {0x21CD, 0x21CF}, {0x21D1, 0x21D1}, {0x21D3, 0x21D3},
+        {0x21D5, 0x21E5}, {0x21EA, 0x21F4}, {0x21F6, 0x21FF}, {0x25AC, 0x25B0}, {0x25B4, 0x25B5}, {0x25B8, 0x25BB},
+        {0x25BE, 0x25BF}, {0x25C2, 0x25C5}, {0x25C8, 0x25C8}, {0x25CD, 0x25CD}, {0x25D4, 0x25E1}, {0x25E7, 0x25EE},
+        {0x25F0, 0x25FF}, {0x2714, 0x2714},
+    };
+    for (const auto& range : ranges) {
+        if (c >= range[0] && c <= range[1]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The small triangles and pointers that have no glyph, as the large triangle the fonts do have ("\u25BA" → "\u25B6");
+// else 0.
+char32_t shippedTriangle(char32_t c) {
+    if (c >= 0x25B8 && c <= 0x25BB) {
+        return 0x25B6;  // right
+    }
+    if (c >= 0x25C2 && c <= 0x25C5) {
+        return 0x25C0;  // left
+    }
+    if (c == 0x25B4 || c == 0x25B5) {
+        return 0x25B2;  // up
+    }
+    if (c == 0x25BE || c == 0x25BF) {
+        return 0x25BC;  // down
+    }
+    return 0;
+}
+
 bool pictograph(char32_t c) {
     return (c >= 0x1F000 && c <= 0x1FAFF) || (c >= 0x2300 && c <= 0x23FF) || (c >= 0x2600 && c <= 0x27BF) ||
-           (c >= 0x2B00 && c <= 0x2BFF) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0x200D || c == 0x20E3 ||
+           (c >= 0x2B00 && c <= 0x2BFF) || (c >= 0x2900 && c <= 0x297F) || unshipped(c) ||
+           (c >= 0xFE00 && c <= 0xFE0F) || c == 0x200D || c == 0x20E3 ||
            (c >= 0xE0000 && c <= 0xE007F);
 }
 
@@ -193,6 +230,10 @@ std::string withoutEmoji(std::string_view text) {
     while (pos < text.size()) {
         const std::size_t start = pos;
         const char32_t c = nextCodePoint(text, pos);
+        if (const char32_t triangle = shippedTriangle(c)) {
+            appendCodePoint(out, triangle);
+            continue;
+        }
         if (pictograph(c)) {
             continue;
         }

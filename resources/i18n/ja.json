@@ -146,6 +146,7 @@
   "settings.autoplay": "自動再生",
   "player.next": "次の動画",
   "player.next_in": "{0} 秒後",
+  "player.suggestions": "おすすめ",
   "player.play": "再生",
   "player.pause": "一時停止",
   "player.quality": "画質",
@@ -169,6 +170,8 @@
   "player.like": "高評価",
   "player.dislike": "低評価",
   "player.comments": "コメント",
+  "player.description": "概要",
+  "player.description.none": "この動画には概要がありません。",
   "player.live_chat": "ライブチャット",
   "player.live_chat_off": "このライブではチャットがオフです。",
   "player.live_chat_failed": "チャットが応答しませんでした。再試行しています…",
@@ -272,6 +275,9 @@
   "queue.title": "キュー",
   "queue.clear": "キューを空にする",
   "settings.logo": "ロゴ",
+  "settings.interface_size": "表示サイズ",
+  "settings.interface_size.normal": "標準",
+  "settings.interface_size.large": "大",
   "settings.accent.white": "ホワイト",
   "player.settings": "設定"
 }

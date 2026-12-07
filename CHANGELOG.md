@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 (2026-12-07)
+
+- Suggestions in the player: from the row of icons, press down to see the videos YouTube proposes after this one
+  (your queue and the rest of the playlist first). Cross plays one, Triangle adds it to the queue.
+- The video's description: a new icon in the player opens it beside the playing video, with the views and the date.
+- A larger interface, closer to YouTube on a TV: three videos across the screen instead of four. "Interface size"
+  in the settings brings the former size back.
+- The home's rows only show videos: no more channels or playlists among them.
+- Fixed: some arrow symbols in titles and descriptions showed as empty boxes.
+
 ## 1.3.0 (2026-12-04)
 
 - Playtube without a Google account: follow channels, see their latest videos in the Subscriptions tab and keep a

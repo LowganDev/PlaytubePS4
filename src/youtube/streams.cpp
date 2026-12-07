@@ -44,6 +44,7 @@ Streams base(const PlayerReply& reply) {
     Streams streams;
     streams.live = reply.live;
     streams.title = reply.title;
+    streams.description = reply.description;
     streams.channelId = reply.channelId;
     streams.captions = reply.captions;
     streams.storyboardSpec = reply.storyboardSpec;

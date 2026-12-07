@@ -328,6 +328,7 @@ int run(const Options& options) {
         session.noticesFile = resources + "/THIRD_PARTY_LICENSES";
         const std::string uiLanguage = session.settings().language.empty() ? language : session.settings().language;
         ui::applyAccent(accentById(session.settings().accent));
+        setLargeCards(session.settings().largeInterface);
         ui::NanoVgText metrics(vg);
         if (!metrics.useFont(resources + "/fonts", uiLanguage, ui::theme().font)) {
             exitCode = 1;

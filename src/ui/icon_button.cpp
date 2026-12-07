@@ -243,6 +243,17 @@ void IconButton::drawIcon(NVGcontext* vg, Color color) const {
         nvgClosePath(vg);
         paint(vg, false, color);
         break;
+    case Icon::Description:  // lines of text, the last one shorter
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, 5, 7);
+        nvgLineTo(vg, 19, 7);
+        nvgMoveTo(vg, 5, 12);
+        nvgLineTo(vg, 19, 12);
+        nvgMoveTo(vg, 5, 17);
+        nvgLineTo(vg, 13, 17);
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        break;
     case Icon::LiveChat:
         nvgBeginPath(vg);
         nvgMoveTo(vg, 4, 5);

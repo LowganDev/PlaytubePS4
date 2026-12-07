@@ -146,6 +146,7 @@
   "settings.autoplay": "Automatische Wiedergabe",
   "player.next": "Als Nächstes",
   "player.next_in": "In {0} s",
+  "player.suggestions": "Vorschläge",
   "player.play": "Abspielen",
   "player.pause": "Pause",
   "player.quality": "Qualität",
@@ -169,6 +170,8 @@
   "player.like": "Mag ich",
   "player.dislike": "Mag ich nicht",
   "player.comments": "Kommentare",
+  "player.description": "Beschreibung",
+  "player.description.none": "Dieses Video hat keine Beschreibung.",
   "player.live_chat": "Live-Chat",
   "player.live_chat_off": "Der Chat ist für diesen Livestream deaktiviert.",
   "player.live_chat_failed": "Der Chat hat nicht geantwortet. Neuer Versuch …",
@@ -272,6 +275,9 @@
   "queue.title": "Warteschlange",
   "queue.clear": "Warteschlange leeren",
   "settings.logo": "Logo",
+  "settings.interface_size": "Größe der Oberfläche",
+  "settings.interface_size.normal": "Normal",
+  "settings.interface_size.large": "Groß",
   "settings.accent.white": "Weiß",
   "player.settings": "Einstellungen"
 }

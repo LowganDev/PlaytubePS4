@@ -52,6 +52,15 @@ TEST_CASE("utf8Prefix never cuts a character") {
 TEST_CASE("withoutEmoji drops pictographs the fonts do not have, and the spaces they leave") {
     using playtube::core::withoutEmoji;
     CHECK(withoutEmoji("lofi hip hop radio \xF0\x9F\x93\x9A beats to relax") == "lofi hip hop radio beats to relax");
+    // what no font of the app has would show as a box: the curved arrows go, the small pointers become the large
+    // triangle the fonts have; the plain and diagonal arrows stay
+    CHECK(withoutEmoji("My channel \xE2\xA4\xB5\xEF\xB8\x8F") == "My channel");
+    CHECK(withoutEmoji("back \xE2\x86\xA9 here") == "back here");
+    CHECK(withoutEmoji("my channel \xE2\x96\xBA link") == "my channel \xE2\x96\xB6 link");
+    CHECK(withoutEmoji("\xE2\x97\x82 \xE2\x96\xB4 \xE2\x96\xBE") == "\xE2\x97\x80 \xE2\x96\xB2 \xE2\x96\xBC");
+    CHECK(withoutEmoji("up \xE2\x86\x97 here") == "up \xE2\x86\x97 here");
+    CHECK(withoutEmoji("a \xE2\x86\x92 b") == "a \xE2\x86\x92 b");
+    CHECK(withoutEmoji("done \xE2\x9C\x94") == "done");
     CHECK(withoutEmoji("\xF0\x9F\x8E\x83 spooky") == "spooky");
     CHECK(withoutEmoji("Coffee \xE2\x98\x95\xEF\xB8\x8F Morning") == "Coffee Morning");    // ☕️
     CHECK(withoutEmoji("Family \xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9 day") == "Family day");  // ZWJ sequence

@@ -146,6 +146,7 @@
   "settings.autoplay": "自动播放",
   "player.next": "接下来播放",
   "player.next_in": "{0} 秒后",
+  "player.suggestions": "推荐",
   "player.play": "播放",
   "player.pause": "暂停",
   "player.quality": "画质",
@@ -169,6 +170,8 @@
   "player.like": "顶",
   "player.dislike": "踩",
   "player.comments": "评论",
+  "player.description": "简介",
+  "player.description.none": "此视频没有简介。",
   "player.live_chat": "实时聊天",
   "player.live_chat_off": "此直播已关闭聊天。",
   "player.live_chat_failed": "聊天未响应，正在重试…",
@@ -272,6 +275,9 @@
   "queue.title": "队列",
   "queue.clear": "清空队列",
   "settings.logo": "标志",
+  "settings.interface_size": "界面大小",
+  "settings.interface_size.normal": "标准",
+  "settings.interface_size.large": "大",
   "settings.accent.white": "白色",
   "player.settings": "设置"
 }

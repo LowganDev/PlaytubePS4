@@ -10,6 +10,7 @@
 
 #include "app/settings.hpp"
 #include "app/update.hpp"
+#include "app/shell/cards.hpp"
 #include "app/shell/chrome.hpp"
 #include "app/shell/licenses.hpp"
 #include "app/shell/nav_bar.hpp"
@@ -145,6 +146,14 @@ public:
         accent_ = column->add<ui::ValueRow>(ui::tr("settings.accent"), accentName(session_.settings().accent),
                                             [this] { chooseAccent(); });
         language_ = column->add<ui::ValueRow>(ui::tr("settings.language"), "", [this] { chooseLanguage(); });
+        size_ = column->add<ui::ValueRow>(ui::tr("settings.interface_size"), sizeName(session_.settings().largeInterface),
+                                          [this] {
+            Settings& settings = session_.settings();
+            settings.largeInterface = !settings.largeInterface;
+            session_.saveSettings();
+            setLargeCards(settings.largeInterface);  // the screens opened from now on
+            size_->setValue(sizeName(settings.largeInterface));
+        });
         logo_ = column->add<ui::ValueRow>(ui::tr("settings.logo"), logoName(session_.settings().logo), [this] {
             Settings& settings = session_.settings();
             settings.logo = settings.logo == "youtube" ? "playtube" : "youtube";
@@ -386,6 +395,7 @@ private:
 
     static std::string logoName(const std::string& logo) { return logo == "youtube" ? "YouTube" : "Playtube"; }
 
+    static std::string sizeName(bool large) { return ui::tr(large ? "settings.interface_size.large" : "settings.interface_size.normal"); }
     static std::string subtitleSizeName(const std::string& size) { return ui::tr("settings.subtitle_size." + size); }
 
     void chooseSubtitleSize() {
@@ -527,6 +537,7 @@ private:
     ui::ValueRow* dearrow_ = nullptr;
     ui::ValueRow* shorts_ = nullptr;
     ui::ValueRow* logo_ = nullptr;
+    ui::ValueRow* size_ = nullptr;
     ui::ValueRow* subtitleBackground_ = nullptr;
     ui::ValueRow* crashReports_ = nullptr;
     ui::ValueRow* localHistory_ = nullptr;

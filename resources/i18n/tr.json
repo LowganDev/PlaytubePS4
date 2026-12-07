@@ -146,6 +146,7 @@
   "settings.autoplay": "Otomatik oynatma",
   "player.next": "Sıradaki",
   "player.next_in": "{0} sn sonra",
+  "player.suggestions": "Öneriler",
   "player.play": "Oynat",
   "player.pause": "Duraklat",
   "player.quality": "Kalite",
@@ -169,6 +170,8 @@
   "player.like": "Beğen",
   "player.dislike": "Beğenme",
   "player.comments": "Yorumlar",
+  "player.description": "Açıklama",
+  "player.description.none": "Bu videonun açıklaması yok.",
   "player.live_chat": "Canlı sohbet",
   "player.live_chat_off": "Bu yayında sohbet kapalı.",
   "player.live_chat_failed": "Sohbet yanıt vermedi. Yeniden deneniyor…",
@@ -272,6 +275,9 @@
   "queue.title": "Sıra",
   "queue.clear": "Sırayı temizle",
   "settings.logo": "Logo",
+  "settings.interface_size": "Arayüz boyutu",
+  "settings.interface_size.normal": "Normal",
+  "settings.interface_size.large": "Büyük",
   "settings.accent.white": "Beyaz",
   "player.settings": "Ayarlar"
 }
