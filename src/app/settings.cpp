@@ -1,3 +1,5 @@
+#include <cctype>
+#include "youtube/playback.hpp"
 #include "app/settings.hpp"
 
 #include <algorithm>
@@ -100,6 +102,19 @@ Settings loadSettings(const std::string& path) {
     settings.shorts = core::json::boolean(root, "shorts", true);
     settings.dearrow = core::json::boolean(root, "dearrow", false);
     settings.largeInterface = core::json::boolean(root, "largeInterface", true);
+    const int speed = static_cast<int>(core::json::integer(root, "speedPercent", 100));
+    for (const double known : youtube::playbackSpeeds()) {  // only a speed the player offers
+        if (static_cast<int>(known * 100 + 0.5) == speed) {
+            settings.speedPercent = speed;
+        }
+    }
+    const std::string caption = core::json::string(root, "captionLanguage");
+    const bool plain = std::all_of(caption.begin(), caption.end(), [](unsigned char c) {
+        return std::isalnum(c) != 0 || c == '-' || c == '_';
+    });
+    if (caption.size() <= 24 && plain) {  // a language tag, nothing else
+        settings.captionLanguage = caption;
+    }
     if (core::json::string(root, "logo") == "youtube") {
         settings.logo = "youtube";
     }
@@ -147,6 +162,8 @@ bool saveSettings(const std::string& path, const Settings& settings) {
     writer.key("shorts").value(settings.shorts);
     writer.key("dearrow").value(settings.dearrow);
     writer.key("largeInterface").value(settings.largeInterface);
+    writer.key("speedPercent").value(settings.speedPercent);
+    writer.key("captionLanguage").value(settings.captionLanguage);
     writer.key("logo").value(settings.logo);
     writer.end();
     return core::writeFileAtomic(path, writer.str());

@@ -275,6 +275,9 @@ public:
           shorts_(shorts),
           index_(index) {
         rememberPlayed(session.played(), videoId_);  // what plays next by itself is not a video already played
+        // the speed and the subtitles last chosen stay from one video to the next, and across restarts
+        speed_ = session.settings().speedPercent / 100.0;
+        captionLanguage_ = session.settings().captionLanguage;
         // from a playlist: its next video comes after this one (else the related videos); Shorts loop instead
         for (std::size_t i = index + 1; !shorts_ && queue_ && i < queue_->size(); ++i) {
             const youtube::Video& video = (*queue_)[i];
@@ -1155,8 +1158,10 @@ private:
         ui::View* opener = focusedNow();
         showModal(opener, ui::makeChoiceDialog(ui::tr("player.speed"), names, selected, [this](int index) {
             speed_ = youtube::playbackSpeeds()[static_cast<std::size_t>(index)];
+            session_.settings().speedPercent = static_cast<int>(speed_ * 100 + 0.5);  // for the next videos too
+            session_.saveSettings();
             if (engine_) {
-                engine_->setSpeed(speed_);
+                engine_->setSpeed(playingSpeed());
             }
             refreshSettings();
         }));
@@ -1182,7 +1187,7 @@ private:
             streams_.audioTrack = track.id;
             streams_.audio = track.url;
             engine_->load(streams_.video, std::max(lastPosition_, engine_->state().position), streams_.audio);
-            engine_->setSpeed(speed_);
+            engine_->setSpeed(playingSpeed());
             refreshSettings();
         }));
     }
@@ -1196,19 +1201,33 @@ private:
         const int selected = captionIndex() + 1;
         showModal(opener, ui::makeChoiceDialog(ui::tr("player.subtitles"), names, selected, [this](int index) {
             captionLanguage_ = index > 0 ? streams_.captions[static_cast<std::size_t>(index - 1)].language : "";
+            session_.settings().captionLanguage = captionLanguage_;  // for the next videos too ("": off)
+            session_.saveSettings();
             applyCaption();
         }));
     }
 
-    // the chosen language in the current streams' tracks (a restart may get them from another client), -1: none
+    // the chosen language in the current streams' tracks (a restart may get them from another client), -1: none.
+    // A video without that very track gets one of the same language ("en" kept from a video, "en-GB" here).
     int captionIndex() const {
-        for (std::size_t i = 0; i < streams_.captions.size() && !captionLanguage_.empty(); ++i) {
+        if (captionLanguage_.empty()) {
+            return -1;
+        }
+        const auto base = [](const std::string& tag) { return tag.substr(0, tag.find_first_of("-_")); };
+        int close = -1;
+        for (std::size_t i = 0; i < streams_.captions.size(); ++i) {
             if (streams_.captions[i].language == captionLanguage_) {
                 return static_cast<int>(i);
             }
+            if (close < 0 && base(streams_.captions[i].language) == base(captionLanguage_)) {
+                close = static_cast<int>(i);
+            }
         }
-        return -1;
+        return close;
     }
+
+    // a live plays at its own pace whatever speed was kept
+    double playingSpeed() const { return streams_.live ? 1.0 : speed_; }
 
     // captions are added to mpv when chosen (each one is a download)
     void applyCaption() {
@@ -1513,7 +1532,7 @@ private:
             showError(core::makeError(core::ErrorKind::BadResponse, "the player could not start"));
             return;
         }
-        engine_->setSpeed(speed_);
+        engine_->setSpeed(playingSpeed());
         engine_->setVolume(session_.settings().volume);
         if (!streams_.hls.empty()) {
             engine_->loadPlaylist(streams_.hls, streams_.live ? 0 : at);

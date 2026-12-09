@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 (2026-12-09)
+
+- The playback speed and the subtitles you chose stay from one video to the next, and when Playtube is started
+  again, until you change them. Live streams always play at normal speed. (requested by @Tony7750)
+
 ## 1.4.0 (2026-12-07)
 
 - Suggestions in the player: from the row of icons, press down to see the videos YouTube proposes after this one

@@ -1,3 +1,4 @@
+#include <fstream>
 #include <doctest/doctest.h>
 
 #include <chrono>
@@ -305,6 +306,66 @@ TEST_CASE("description: cut in pieces of a few lines at line ends; blank lines b
     CHECK(app::descriptionPieces("a\n\nb", 3, 100) == Pieces{"a\n\nb"});  // a blank line inside a piece stays
     CHECK(app::descriptionPieces("aaaa\nbbbb\ncc", 3, 9) == Pieces{"aaaa\nbbbb", "cc"});  // 9 bytes fit
     CHECK(app::descriptionPieces(std::string(50, 'x'), 3, 10) == Pieces{std::string(50, 'x')});  // one long line
+}
+
+TEST_CASE("player: the speed and the subtitles last chosen stay for the next videos, and across a restart") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    std::string reply = shell.youtube.playerReply({137, 140});
+    reply.insert(reply.size() - 1, R"(,"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":")" +
+                                       shell.youtube.baseUrl() +
+                                       R"(/captions?lang=en","languageCode":"en-GB","name":{"simpleText":"English"}}]}})");
+    shell.youtube.setPlayer("VISIONOS", reply);
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.press(Action::Down);
+    pressAnywhere(shell, "Settings");
+    pressAnywhere(shell, "Speed");
+    pressAnywhere(shell, "0.75\xC3\x97");
+    shell.frames(3);
+    CHECK(shell.session.settings().speedPercent == 75);
+    shell.press(Action::Back);
+    shell.frames(3);
+    pressAnywhere(shell, "Subtitles");
+    pressAnywhere(shell, "English");
+    shell.frames(3);
+    CHECK(shell.session.settings().captionLanguage == "en-GB");
+    // another video: both are there without asking
+    app::openVideo(shell.session, "YIKgZVcUOhY");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.press(Action::Down);
+    pressAnywhere(shell, "Settings");
+    bool kept = false;
+    for (const auto& row : settingRows(shell)) {
+        kept = kept || (row.first == "Speed" && row.second == "0.75\xC3\x97");
+    }
+    CHECK(kept);
+    shell.press(Action::Back);
+    shell.frames(3);
+    pressAnywhere(shell, "Subtitles");
+    REQUIRE(shell.application->hasModal());
+    auto* chosen = dynamic_cast<ui::Button*>(shell.application->focus().focused());
+    std::vector<std::string> labels;
+    if (shell.application->focus().focused() != nullptr) {
+        texts(*shell.application->focus().focused(), labels);
+    }
+    REQUIRE_FALSE(labels.empty());
+    CHECK(labels.front() == "English");  // the chooser opens on the kept language
+    (void)chosen;
+    // kept in the file, and read back; a speed the player does not offer or a strange tag is not
+    const app::Settings saved = app::loadSettings(shell.dir.path + "/settings.json");
+    CHECK(saved.speedPercent == 75);
+    CHECK(saved.captionLanguage == "en-GB");
+    test::ShellDir dir;
+    {
+        std::ofstream out(dir.path + "/settings.json");
+        out << R"({"speedPercent":333,"captionLanguage":"<script>"})";
+    }
+    CHECK(app::loadSettings(dir.path + "/settings.json").speedPercent == 100);
+    CHECK(app::loadSettings(dir.path + "/settings.json").captionLanguage.empty());
 }
 
 TEST_CASE("player: Settings opens its panel, the values shown; \xE2\x97\x8B goes back to the Settings icon") {
