@@ -400,6 +400,7 @@ private:
         heading->width = ui::SizeSpec::fill();
         heading->gap = kHeadingGap;
         title_ = heading->add<ui::Label>("", ui::FontStyle{kTitleSize, ui::FontWeight::SemiBold});
+        title_->rightToLeft = ui::Label::RightToLeft::Block;  // over the bar, which starts at the left
         title_->width = ui::SizeSpec::fill();
         auto* channelLine = heading->add<ui::Box>(ui::Axis::Row);
         channelLine->width = ui::SizeSpec::fill();
@@ -408,6 +409,7 @@ private:
         avatar_ = channelLine->add<ChannelInitial>();
         avatar_->visible = false;
         channel_ = channelLine->add<ui::Label>("", ui::FontStyle{kChannelSize, ui::FontWeight::Regular});
+        channel_->rightToLeft = ui::Label::RightToLeft::Block;  // beside the channel's picture
         channel_->width = ui::SizeSpec::fill();
         channel_->color = ui::theme().textSecondary;
         progress_ = bar_->add<SegmentBar>();

@@ -65,6 +65,16 @@ const char* pluralCategory(std::string_view language, long long n) {
     if (base == "ja" || base == "ko" || base == "zh" || base == "vi") {
         return "other";
     }
+    if (base == "ar") {  // (zero is written as the plain number: "other")
+        const long long mod100 = abs % 100;
+        if (abs == 1) {
+            return "one";
+        }
+        if (abs == 2) {
+            return "two";
+        }
+        return mod100 >= 3 && mod100 <= 10 ? "few" : "other";
+    }
     if (base == "ru" || base == "uk") {
         const long long mod10 = abs % 10;
         const long long mod100 = abs % 100;

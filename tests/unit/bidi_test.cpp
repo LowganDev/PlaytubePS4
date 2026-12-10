@@ -75,3 +75,67 @@ TEST_CASE("bidi: a drawn line takes the vowel marks out, each with its letter; r
     CHECK(ui::drawnLine("Lofi Girl").text == "Lofi Girl");
     CHECK(ui::drawnLine("Lofi Girl").marks.empty());
 }
+
+TEST_CASE("bidi: the lines of one wrapped paragraph take the paragraph's direction") {
+    using playtube::ui::DrawnLine;
+    const std::string music = "\xD9\x85\xD9\x88\xD8\xB3\xD9\x8A\xD9\x82\xD9\x89";  // seven Arabic letters
+    CHECK_FALSE(playtube::ui::drawnLine("music").rightToLeft);  // alone, a Latin line reads from the left
+    const std::vector<DrawnLine> arabicTitle = playtube::ui::drawnParagraph({music + " |", "music"});
+    REQUIRE(arabicTitle.size() == 2);
+    CHECK(arabicTitle[0].rightToLeft);
+    CHECK(arabicTitle[1].rightToLeft);
+    CHECK(arabicTitle[1].text == "music");
+    const std::vector<DrawnLine> latinTitle = playtube::ui::drawnParagraph({"Best of the year", music});
+    CHECK_FALSE(latinTitle[0].rightToLeft);
+    CHECK_FALSE(latinTitle[1].rightToLeft);
+    CHECK(playtube::ui::drawnParagraph({}).empty());
+    // a last line with more Latin letters than Arabic ones is still a part of the Arabic sentence: the name at
+    // the right, the period at the left end
+    const std::string never = "\xD8\xA3\xD8\xA8\xD8\xAF";
+    const std::vector<DrawnLine> sentence =
+        playtube::ui::drawnParagraph({music + " " + music + " " + music, "YouTube " + never + "."});
+    REQUIRE(sentence.size() == 2);
+    CHECK(sentence[1].rightToLeft);
+    const std::vector<char32_t> last = codePoints(sentence[1].text);
+    REQUIRE(last.size() == 12);
+    CHECK(last.front() == U'.');
+    CHECK(last.back() == U'e');
+    CHECK(sentence[1].text.find("YouTube") != std::string::npos);
+    // a wholly Latin paragraph is left as it is
+    CHECK(playtube::ui::drawnParagraph({"Hello.", "World."})[1].text == "World.");
+}
+
+TEST_CASE("bidi: mostly right-to-left letters make a right-to-left paragraph, even after a Latin first word") {
+    // "Playtube <Arabic words> GNU GPL": an Arabic sentence about a product named in Latin letters
+    const std::string sentence = "Playtube \xD8\xA8\xD8\xB1\xD9\x86\xD8\xA7\xD9\x85\xD8\xAC \xD8\xAD\xD8\xB1 "
+                                 "\xD8\xA8\xD9\x85\xD9\x88\xD8\xAC\xD8\xA8 GPL";
+    CHECK(playtube::ui::drawnLine(sentence).rightToLeft);
+    // drawn right to left: the Latin first word ends up at the right end of the line
+    const std::string drawn = playtube::ui::visualOrder(sentence);
+    CHECK(drawn.size() >= 8);
+    CHECK(drawn.substr(drawn.size() - 8) == "Playtube");
+    // one Arabic word in a Latin title does not turn it round; a short Arabic label with a longer Latin name
+    // keeps the direction of its first letter
+    CHECK_FALSE(playtube::ui::drawnLine("Best of \xD9\x85\xD9\x88\xD8\xB3 2026").rightToLeft);
+    CHECK(playtube::ui::drawnLine("\xD8\xAE\xD8\xA7\xD8\xAF\xD9\x85 Invidious").rightToLeft);
+}
+
+TEST_CASE("bidi: an Arabic word before a longer Latin name still makes a right-to-left line") {
+    const std::string server = "\xD8\xAE\xD8\xA7\xD8\xAF\xD9\x85";  // four Arabic letters
+    const playtube::ui::DrawnLine row = playtube::ui::drawnLine(server + " Invidious");
+    CHECK(row.rightToLeft);
+    CHECK(row.text.rfind("Invidious ", 0) == 0);  // the name at the left, the Arabic word after it
+    const std::vector<playtube::ui::DrawnLine> wrapped = playtube::ui::drawnParagraph({server + " Invidious"});
+    CHECK(wrapped[0].rightToLeft);
+    CHECK(wrapped[0].text == row.text);
+}
+
+TEST_CASE("bidi: a left-to-right mark keeps a handle's @ in front of it in a right-to-left line; the mark is not drawn") {
+    // "@musicsad · 3.71 <Arabic: thousand subscribers>": most letters are Arabic, the line reads right to left
+    const std::string words = "\xD8\xA3\xD9\x84\xD9\x81 \xD9\x85\xD8\xB4\xD8\xAA\xD8\xB1\xD9\x83\xD9\x8A\xD9\x86";
+    const std::string plain = playtube::ui::visualOrder("@musicsad \xC2\xB7 3.71 " + words);
+    CHECK(plain.find("@musicsad") == std::string::npos);  // the @ went to the other end of its name
+    const std::string marked = playtube::ui::visualOrder("\xE2\x80\x8E@musicsad \xC2\xB7 3.71 " + words);
+    CHECK(marked.find("@musicsad") != std::string::npos);
+    CHECK(marked.find("\xE2\x80\x8E") == std::string::npos);
+}

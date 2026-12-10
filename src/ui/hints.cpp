@@ -1,3 +1,4 @@
+#include "ui/bidi.hpp"
 #include "ui/hints.hpp"
 
 #include <nanovg.h>
@@ -275,8 +276,9 @@ void drawHints(NVGcontext* vg, const std::vector<HintItem>& items, float width, 
         nvgFontSize(vg, theme().fontSmall);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFillColor(vg, nvgColor(theme().textSecondary));
-        nvgText(vg, x, cy + middleAlignedShift(theme().fontSmall), item.label.c_str(), nullptr);
-        x += nvgTextBounds(vg, 0, 0, item.label.c_str(), nullptr, bounds) + theme().spacingXl;
+        const std::string label = visualOrder(item.label);
+        nvgText(vg, x, cy + middleAlignedShift(theme().fontSmall), label.c_str(), nullptr);
+        x += nvgTextBounds(vg, 0, 0, label.c_str(), nullptr, bounds) + theme().spacingXl;
     }
 }
 

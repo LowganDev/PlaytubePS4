@@ -24,6 +24,7 @@ wait 5
 press Left
 press Left
 press Left
+press Left
 press Confirm
 wait 20
 screenshot player_comments

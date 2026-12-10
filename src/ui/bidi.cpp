@@ -41,25 +41,58 @@ struct Visual {
     bool ok = false;
 };
 
-Visual visual(std::string_view line) {
-    Visual out;
+// Right to left from the first strong letter; and when most of the letters are, whatever the first one: an Arabic
+// sentence that begins with a name in Latin letters ("Playtube …") is still an Arabic sentence.
+bool readsRightToLeft(const std::vector<FriBidiChar>& logical) {
+    std::size_t rtl = 0;
+    std::size_t ltr = 0;
+    bool first = false;
+    for (const FriBidiChar c : logical) {
+        const FriBidiCharType type = fribidi_get_bidi_type(c);
+        if (FRIBIDI_IS_STRONG(type)) {
+            if (rtl + ltr == 0) {
+                first = FRIBIDI_IS_RTL(type);
+            }
+            ++(FRIBIDI_IS_RTL(type) ? rtl : ltr);
+        }
+    }
+    return rtl > ltr || first;
+}
+
+std::vector<FriBidiChar> codePoints(std::string_view line, bool& whole) {
     std::vector<FriBidiChar> logical;
     logical.reserve(line.size());
     std::size_t pos = 0;
     while (pos < line.size() && logical.size() < kMaxLine) {
         logical.push_back(core::nextCodePoint(line, pos));
     }
-    if (pos < line.size()) {
+    whole = pos >= line.size();
+    return logical;
+}
+
+enum class Base { Own, LeftToRight, RightToLeft };  // Own: the line's own direction
+
+Visual visual(std::string_view line, Base base = Base::Own) {
+    Visual out;
+    bool whole = false;
+    const std::vector<FriBidiChar> logical = codePoints(line, whole);
+    if (!whole) {
         return out;
     }
     std::vector<FriBidiChar> drawn(logical.size());
-    FriBidiParType direction = FRIBIDI_PAR_ON;  // from the first strong letter
+    FriBidiParType direction = FRIBIDI_PAR_ON;
+    if (base == Base::RightToLeft || (base == Base::Own && readsRightToLeft(logical))) {
+        direction = FRIBIDI_PAR_RTL;
+    } else if (base == Base::LeftToRight) {
+        direction = FRIBIDI_PAR_LTR;
+    }
     if (fribidi_log2vis(logical.data(), static_cast<FriBidiStrIndex>(logical.size()), &direction, drawn.data(),
                         nullptr, nullptr, nullptr) == 0) {
         return out;
     }
     for (FriBidiChar c : drawn) {
-        if (c != 0xFEFF) {  // the place a joined lam-alef left (no width, not drawn)
+        // the place a joined lam-alef left, and the direction marks (U+200E, U+200F): no width, not drawn
+        if (c != 0xFEFF && c != 0x200E && c != 0x200F) {
             out.chars.push_back(static_cast<char32_t>(c));
         }
     }
@@ -96,13 +129,15 @@ std::string visualOrder(std::string_view line) {
     return out;
 }
 
-DrawnLine drawnLine(std::string_view line) {
+namespace {
+
+DrawnLine drawnAs(std::string_view line, Base base) {
     DrawnLine out;
-    if (!hasRightToLeft(line)) {
+    if (!hasRightToLeft(line) && base != Base::RightToLeft) {
         out.text = std::string(line);
         return out;
     }
-    const Visual drawn = visual(line);
+    const Visual drawn = visual(line, base);
     if (!drawn.ok) {
         out.text = std::string(line);
         return out;
@@ -124,6 +159,33 @@ DrawnLine drawnLine(std::string_view line) {
         core::appendCodePoint(out.text, c);
         ++letters;
         above = below = 0;
+    }
+    return out;
+}
+
+}  // namespace
+
+DrawnLine drawnLine(std::string_view line) { return drawnAs(line, Base::Own); }
+
+std::vector<DrawnLine> drawnParagraph(const std::vector<std::string>& lines) {
+    std::string paragraph;
+    for (const std::string& line : lines) {
+        paragraph += line;
+        paragraph += ' ';
+    }
+    std::vector<DrawnLine> out;
+    out.reserve(lines.size());
+    if (!hasRightToLeft(paragraph)) {
+        for (const std::string& line : lines) {
+            out.push_back(drawnAs(line, Base::Own));
+        }
+        return out;
+    }
+    bool whole = false;
+    const bool rightToLeft = readsRightToLeft(codePoints(paragraph, whole));
+    for (const std::string& line : lines) {
+        out.push_back(drawnAs(line, rightToLeft ? Base::RightToLeft : Base::LeftToRight));
+        out.back().rightToLeft = rightToLeft;
     }
     return out;
 }

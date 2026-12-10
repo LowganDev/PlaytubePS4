@@ -46,8 +46,16 @@ void Label::layout(TextMetrics& metrics) {
     if (width != linesWidth_ || needsLayout()) {
         lines_ = metrics.breakLines(text_, style, width, maxLines);
         drawn_.clear();
+        if (text_.find('\n') == std::string::npos) {  // one paragraph, wrapped: its lines in its direction
+            drawn_ = drawnParagraph(lines_);
+        } else {
+            for (const std::string& line : lines_) {
+                drawn_.push_back(drawnLine(line));  // right-to-left runs as they are drawn
+            }
+        }
+        blockWidth_ = 0;
         for (const std::string& line : lines_) {
-            drawn_.push_back(drawnLine(line));  // right-to-left runs as they are drawn
+            blockWidth_ = std::max(blockWidth_, metrics.measure(line, style));
         }
         linesWidth_ = width;
     }
@@ -74,9 +82,12 @@ void Label::draw(NVGcontext* vg) const {
     float y = padding.top + shift_;
     for (const DrawnLine& line : drawn_) {
         // a right-to-left paragraph against the right edge where the label reads from the left
-        const bool right = line.rightToLeft && align == TextAlign::Left;
+        const bool right = line.rightToLeft && align == TextAlign::Left && rightToLeft != RightToLeft::Start;
         const int flags = right ? NVG_ALIGN_TOP | NVG_ALIGN_RIGHT : alignFlags;
-        const float lineX = right ? frame.width - padding.right : x;
+        const float edge = rightToLeft == RightToLeft::Block
+                               ? std::min(padding.left + blockWidth_, frame.width - padding.right)
+                               : frame.width - padding.right;
+        const float lineX = right ? edge : x;
         nvgTextAlign(vg, flags);
         const char* end = line.text.c_str() + line.text.size();
         nvgText(vg, lineX, y, line.text.c_str(), end);

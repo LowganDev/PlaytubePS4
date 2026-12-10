@@ -28,6 +28,7 @@ public:
         steps_->color = ui::theme().textSecondary;
         steps_->maxLines = 3;
         steps_->width = ui::SizeSpec::fixed(1400);
+        steps_->rightToLeft = ui::Label::RightToLeft::Block;  // with the address and the code under it
         address_ = column->add<ui::Label>("", ui::FontStyle{48, ui::FontWeight::SemiBold});
         code_ = column->add<ui::Label>("", ui::FontStyle{ui::theme().fontDisplay * 1.4f, ui::FontWeight::Bold});
         code_->color = ui::theme().accent;

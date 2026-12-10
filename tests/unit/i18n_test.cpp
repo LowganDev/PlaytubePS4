@@ -46,6 +46,13 @@ TEST_CASE("plurals follow the language rules") {
     CHECK(std::string(playtube::ui::pluralCategory("ru", 11)) == "many");
     CHECK(std::string(playtube::ui::pluralCategory("cs", 3)) == "few");
     CHECK(std::string(playtube::ui::pluralCategory("ja", 1)) == "other");
+    CHECK(std::string(playtube::ui::pluralCategory("ar", 1)) == "one");
+    CHECK(std::string(playtube::ui::pluralCategory("ar", 2)) == "two");
+    CHECK(std::string(playtube::ui::pluralCategory("ar", 3)) == "few");
+    CHECK(std::string(playtube::ui::pluralCategory("ar", 10)) == "few");
+    CHECK(std::string(playtube::ui::pluralCategory("ar", 11)) == "other");
+    CHECK(std::string(playtube::ui::pluralCategory("ar", 103)) == "few");
+    CHECK(std::string(playtube::ui::pluralCategory("ar", 0)) == "other");
 }
 
 TEST_CASE("broken translation files are ignored") {
@@ -71,7 +78,8 @@ TEST_CASE("the shipped files resolve exact tag, then language, then English") {
 
 TEST_CASE("every shipped language has every English key") {
     const std::string dir = std::string(PLAYTUBE_SOURCE_DIR) + "/resources/i18n";
-    for (const char* language : {"fr", "de", "es", "pt", "ru", "uk", "cs", "tr", "vi", "ja", "ko", "zh-Hans", "zh-Hant"}) {
+    for (const char* language :
+         {"fr", "de", "es", "pt", "ru", "uk", "cs", "tr", "vi", "ar", "ja", "ko", "zh-Hans", "zh-Hant"}) {
         INFO(language);
         Translator t;
         REQUIRE(t.load(dir, language));

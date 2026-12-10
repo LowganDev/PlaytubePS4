@@ -135,6 +135,7 @@ ui::Box* addMessage(ui::Box& column, const std::string& text, const std::string&
     label->color = ui::theme().textSecondary;
     label->maxLines = 3;
     label->width = ui::SizeSpec::fixed(1200);
+    label->rightToLeft = ui::Label::RightToLeft::Block;  // over its button, which stays at the left
     if (!buttonText.empty()) {
         box->add<ui::Button>(buttonText, std::move(onPress));
     }

@@ -60,12 +60,13 @@ TEST_CASE("every character of every translation is in the shipped fonts") {
     faces.emplace_back(fonts + "Sora-Regular.ttf");
     faces.emplace_back(fonts + "NotoSans-Regular.ttf");
     faces.emplace_back(fonts + "NotoSansCJK-Regular.ttc");
+    faces.emplace_back(fonts + "NotoSansArabic-Regular.ttf");
     for (const Face& face : faces) {
         REQUIRE(face.ok);
     }
     const std::string dir = std::string(PLAYTUBE_SOURCE_DIR) + "/resources/i18n/";
     for (const char* language :
-         {"en", "fr", "de", "es", "pt", "ru", "uk", "cs", "tr", "vi", "ja", "ko", "zh-Hans", "zh-Hant"}) {
+         {"en", "fr", "de", "es", "pt", "ru", "uk", "cs", "tr", "vi", "ar", "ja", "ko", "zh-Hans", "zh-Hant"}) {
         const auto doc = json::Document::parse(playtube::test::readFile(dir + language + ".json"));
         REQUIRE(doc);
         yyjson_val* key = nullptr;

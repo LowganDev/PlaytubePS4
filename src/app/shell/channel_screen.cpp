@@ -9,6 +9,7 @@
 #include "app/shell/video_pages.hpp"
 #include "core/log.hpp"
 #include "core/utf.hpp"
+#include "ui/bidi.hpp"
 #include "ui/i18n.hpp"
 #include "ui/image_view.hpp"
 #include "ui/reveal.hpp"
@@ -44,13 +45,16 @@ public:
         texts->gap = ui::theme().spacingS;
         name_ = texts->add<ui::Label>("", ui::FontStyle{56, ui::FontWeight::Bold});
         name_->width = ui::SizeSpec::fixed(1300);
+        name_->rightToLeft = ui::Label::RightToLeft::Block;  // beside the picture, which stays at the left
         details_ = texts->add<ui::Label>("", bodyText());
         details_->width = ui::SizeSpec::fixed(1300);
+        details_->rightToLeft = ui::Label::RightToLeft::Block;
         details_->color = ui::theme().textSecondary;
         description_ = texts->add<ui::Label>("", bodyText());
         description_->color = ui::theme().textSecondary;
         description_->maxLines = 2;
         description_->width = ui::SizeSpec::fixed(1300);
+        description_->rightToLeft = ui::Label::RightToLeft::Block;
         buttons_ = column_->add<ui::Box>(ui::Axis::Row);
         buttons_->gap = ui::theme().spacingM;
         buttons_->visible = false;
@@ -109,7 +113,11 @@ private:
         channelName_ = channel.name;
         channelAvatar_ = channel.avatar;
         name_->setText(core::withoutEmoji(channel.name));
-        std::string details = channel.handle;
+        // "@handle" reads left to right whatever follows: a left-to-right mark keeps its "@" in front of it when
+        // the subscribers' text makes the line a right-to-left one
+        // (only then: a line with no right-to-left letter is drawn as it is, mark included)
+        const bool marked = !channel.handle.empty() && ui::hasRightToLeft(channel.subscribersText);
+        std::string details = marked ? "\xE2\x80\x8E" + channel.handle : channel.handle;
         if (!channel.subscribersText.empty()) {
             details += (details.empty() ? "" : " \xC2\xB7 ") + channel.subscribersText;
         }

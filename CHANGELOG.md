@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2 (2026-12-11)
+
+- Playtube in Arabic: choose it in the settings, or it is picked by itself when the console is in Arabic. The
+  layout itself is not mirrored yet. (requested by @alaa6a27)
+
 ## 1.4.1 (2026-12-09)
 
 - The playback speed and the subtitles you chose stay from one video to the next, and when Playtube is started

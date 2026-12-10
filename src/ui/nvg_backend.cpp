@@ -1,3 +1,4 @@
+#include "ui/bidi.hpp"
 #include "ui/nvg_backend.hpp"
 
 #include <nanovg.h>
@@ -24,7 +25,8 @@ int cjkFaceFor(std::string_view language) {
 
 const char* primaryFamily(std::string_view language, const ThemeFont& font) {
     const std::string_view base = language.substr(0, language.find('-'));
-    if (((base == "ru" || base == "uk") && !font.cyrillic) || (base == "vi" && !font.vietnamese)) {
+    // Arabic: the Latin words among it in Noto Sans, the family of the Arabic face
+    if (((base == "ru" || base == "uk") && !font.cyrillic) || (base == "vi" && !font.vietnamese) || base == "ar") {
         return "NotoSans";
     }
     return font.family;
@@ -143,6 +145,10 @@ void NanoVgText::apply(const FontStyle& style) {
 
 float NanoVgText::measure(std::string_view text, const FontStyle& style) {
     apply(style);
+    if (hasRightToLeft(text)) {  // as it is drawn: joined Arabic letters are narrower than the same letters apart
+        const std::string drawn = visualOrder(text);
+        return nvgTextBounds(vg_, 0, 0, drawn.data(), drawn.data() + drawn.size(), nullptr);
+    }
     return nvgTextBounds(vg_, 0, 0, text.data(), text.data() + text.size(), nullptr);
 }
 

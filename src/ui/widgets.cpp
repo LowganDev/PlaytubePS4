@@ -172,6 +172,7 @@ ValueRow::ValueRow(std::string label, std::string value, std::function<void()> o
     gap = theme().spacingL;
     label_ = add<Label>(std::move(label), FontStyle{theme().fontBody, FontWeight::Regular});
     label_->width = SizeSpec::fill();  // what the value leaves: a long label is cut, the value stays in the row
+    label_->rightToLeft = Label::RightToLeft::Start;  // the name at the left, its value at the right, whatever the script
     value_ = add<Label>(std::move(value), FontStyle{theme().fontBody, FontWeight::Regular});
     refresh();
     if (onPress) {

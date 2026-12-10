@@ -6,6 +6,7 @@
 
 #include "app/shell/chrome.hpp"
 #include "core/utf.hpp"
+#include "ui/bidi.hpp"
 #include "ui/application.hpp"
 #include "ui/i18n.hpp"
 #include "ui/label.hpp"
@@ -99,18 +100,29 @@ DescriptionPanel::DescriptionPanel(const VideoAbout& about) {
     auto* title = card->add<ui::Label>(core::withoutEmoji(about.title), ui::FontStyle{ui::theme().fontTitle, ui::FontWeight::SemiBold});
     title->width = ui::SizeSpec::fill();
     title->maxLines = 3;
-    std::string meta = core::withoutEmoji(about.channel);
+    std::string stats;
     for (const std::string& part : {about.views, about.date}) {
         if (!part.empty()) {
-            meta += (meta.empty() ? "" : " \xC2\xB7 ") + part;
+            stats += (stats.empty() ? "" : " \xC2\xB7 ") + part;
         }
     }
-    auto* line = card->add<ui::Label>(meta, bodyText());
-    line->width = ui::SizeSpec::fill();
-    line->maxLines = 2;
-    line->color = ui::theme().textSecondary;
-    line->visible = !meta.empty();
-    line->margin = {0, 0, ui::theme().spacingS, 0};
+    std::string meta = core::withoutEmoji(about.channel);
+    // The views and the date read right to left in some languages: on a line of their own then, or a channel
+    // named in Latin letters would part the count from its word.
+    const bool apart = ui::hasRightToLeft(stats) != ui::hasRightToLeft(meta) && !meta.empty() && !stats.empty();
+    if (!apart && !stats.empty()) {
+        meta += (meta.empty() ? "" : " \xC2\xB7 ") + stats;
+    }
+    ui::Label* last = nullptr;
+    for (const std::string& text : {meta, apart ? stats : std::string()}) {
+        auto* line = card->add<ui::Label>(text, bodyText());
+        line->width = ui::SizeSpec::fill();
+        line->maxLines = 2;
+        line->color = ui::theme().textSecondary;
+        line->visible = !text.empty();
+        last = line;
+    }
+    last->margin = {0, 0, ui::theme().spacingS, 0};
 
     const std::vector<std::string> pieces =
         descriptionPieces(core::withoutEmoji(about.description), kPieceLines, kPieceBytes);

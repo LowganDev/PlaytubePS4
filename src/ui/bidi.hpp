@@ -31,4 +31,10 @@ struct DrawnLine {
 };
 DrawnLine drawnLine(std::string_view line);
 
+// The lines one paragraph was wrapped into, ready to draw: the direction is the whole paragraph's, so that each
+// line is ordered and placed as a part of it. The Latin end of an Arabic title ("… | music") stays under its
+// first line, and a last line such as "YouTube <Arabic word>." keeps the name at the right and the period at
+// the left.
+std::vector<DrawnLine> drawnParagraph(const std::vector<std::string>& lines);
+
 }  // namespace playtube::ui

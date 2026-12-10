@@ -11,7 +11,7 @@ No ads, sponsor segments skipped, your account if you want it.</p>
 <p align="center">
   <a href="https://github.com/LowganDev/PlaytubePS4/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/LowganDev/PlaytubePS4?label=release&color=0070d1"></a>
   <img alt="PS4 with GoldHEN" src="https://img.shields.io/badge/PS4-GoldHEN-003791">
-  <img alt="14 languages" src="https://img.shields.io/badge/languages-14-c4302b">
+  <img alt="15 languages" src="https://img.shields.io/badge/languages-15-c4302b">
   <a href="LICENSE"><img alt="Licence GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-blue"></a>
 </p>
 
@@ -43,7 +43,7 @@ No ads, sponsor segments skipped, your account if you want it.</p>
 - **Shorts only when you want them:** a setting hides them everywhere but in search.
 - **[DeArrow](https://dearrow.ajay.app):** an option (off by default) that replaces the (often clickbait) thumbnails
   and titles with the ones its community chose.
-- **For the whole household:** one profile per PS4 account, 14 languages, an accent colour of your choice, a
+- **For the whole household:** one profile per PS4 account, 15 languages, an accent colour of your choice, a
   clock as the screensaver, and updates offered at the top of the settings and downloaded in one press.
 
 ## Alternatives

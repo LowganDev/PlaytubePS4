@@ -40,6 +40,7 @@ PlayerSettingLine::PlayerSettingLine(PlayerSettingRow row) : ui::Box(ui::Axis::R
     gap = kLinePadding;
     name_ = add<ui::Label>(std::move(row.name), ui::FontStyle{kTextSize, ui::FontWeight::Regular});
     name_->width = ui::SizeSpec::fill();  // what the value leaves: a long name is cut, the value stays
+    name_->rightToLeft = ui::Label::RightToLeft::Start;  // the name at the left, its value at the right, whatever the script
     value_ = add<ui::Label>(std::move(row.value), ui::FontStyle{kTextSize, ui::FontWeight::Regular});
     refresh();
     if (row.open) {

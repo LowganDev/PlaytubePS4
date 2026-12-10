@@ -24,7 +24,7 @@ YoutubeLocale youtubeLocale(const std::string& uiLanguage) {
     static const std::pair<const char*, YoutubeLocale> table[] = {
         {"fr", {"fr", "FR"}}, {"de", {"de", "DE"}}, {"es", {"es", "ES"}}, {"pt", {"pt", "BR"}},
         {"cs", {"cs", "CZ"}}, {"tr", {"tr", "TR"}}, {"ru", {"ru", "RU"}}, {"uk", {"uk", "UA"}},
-        {"vi", {"vi", "VN"}}, {"ja", {"ja", "JP"}}, {"ko", {"ko", "KR"}}, {"zh-Hans", {"zh-CN", "SG"}},
+        {"vi", {"vi", "VN"}}, {"ar", {"ar", "SA"}}, {"ja", {"ja", "JP"}}, {"ko", {"ko", "KR"}}, {"zh-Hans", {"zh-CN", "SG"}},
         {"zh-Hant", {"zh-TW", "TW"}},
     };
     for (const auto& entry : table) {

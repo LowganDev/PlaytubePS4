@@ -2,6 +2,7 @@
 # Builds the PS4 pkg in the pacbrew Docker image, with the dependency packages of scripts/ps4/deps.txt (from
 # build-deps/ when present, else the "deps" release). Output: dist/IV0001-PLTB00000_00-PLTB000000100000.pkg, the
 # release app; PLAYTUBE_DEV=1 builds the development app (dist/IV0001-PLTB00001_00-PLTB000010100000.pkg).
+# PS4_JOBS=4 limits the parallel compilations (default: every core), for a machine short of memory.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="xfangfang/pacbrew:250221"
@@ -18,7 +19,7 @@ trap 'chown -R $(id -u):$(id -g) build/ps4' EXIT
 cmake --preset ps4-release -DPLAYTUBE_DEV=$([ "${PLAYTUBE_DEV:-0}" = 1 ] && echo ON || echo OFF) \
     -DPLAYTUBE_START_LOOP=$([ "${PLAYTUBE_START_LOOP:-0}" = 1 ] && echo ON || echo OFF) \
     -DPLAYTUBE_REVERSED_ATTRIBUTES=$([ "${PLAYTUBE_REVERSED_ATTRIBUTES:-0}" = 1 ] && echo ON || echo OFF)
-cmake --build --preset ps4-release -j\$(nproc)
+cmake --build --preset ps4-release -j${PS4_JOBS:-\$(nproc)}
 "
 "$ROOT/scripts/check-ps4-imports.sh" "$ROOT/build/ps4/playtube" "$ROOT/build/ps4/pkg/eboot.bin"
 python3 "$ROOT/scripts/check-ps4-eboot.py" "$ROOT/build/ps4/playtube" "$ROOT/build/ps4/pkg/eboot.bin"

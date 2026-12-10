@@ -1,3 +1,4 @@
+#include "ui/bidi.hpp"
 #include "ui/application.hpp"
 #include "ui/text.hpp"
 
@@ -426,7 +427,8 @@ void Application::draw(NVGcontext* vg) const {
         nvgFontFace(vg, fontFace(FontWeight::Regular));
         nvgFontSize(vg, theme().fontBody);
         float bounds[4];
-        const float textWidth = nvgTextBounds(vg, 0, 0, toastText_.c_str(), nullptr, bounds);
+        const std::string shown = visualOrder(toastText_);  // a title in it may read right to left
+        const float textWidth = nvgTextBounds(vg, 0, 0, shown.c_str(), nullptr, bounds);
         const float w = textWidth + 2 * theme().spacingL;
         const float h = theme().fontBody + 2 * theme().spacingM;
         const float x = (screen_.width - w) / 2;
@@ -437,7 +439,7 @@ void Application::draw(NVGcontext* vg) const {
         nvgFill(vg);
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgFillColor(vg, nvgColor(theme().text));
-        nvgText(vg, screen_.width / 2, y + h / 2 + middleAlignedShift(theme().fontBody), toastText_.c_str(), nullptr);
+        nvgText(vg, screen_.width / 2, y + h / 2 + middleAlignedShift(theme().fontBody), shown.c_str(), nullptr);
     }
     const View* scope = focus_.scope();
     if (scope != nullptr && !scope->hidesHints) {
