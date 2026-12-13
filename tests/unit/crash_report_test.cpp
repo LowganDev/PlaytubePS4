@@ -24,6 +24,9 @@ core::CrashRecord record() {
 TEST_CASE("crash report: the link opens a new issue of the repository with the version, the signal and where") {
     const std::string link = app::crashIssueLink(record(), {"13.52", false});
     CHECK(link.rfind("https://github.com/LowganDev/PlaytubePS4/issues/new?title=Crash%20in%20Playtube%201.3.0&body=", 0) == 0);
+    // the question comes first, with room to answer, then a rule and the details
+    CHECK(link.find("&body=What%20were%20you%20doing%20when%20Playtube%20crashed%3F%20Write%20it%20here%3A%0A%0A%0A%0A---%0APlaytube%201.3.0%0A") !=
+          std::string::npos);
     CHECK(link.find("Playtube%201.3.0%0A") != std::string::npos);
     CHECK(link.find("Firmware%2013.52%0A") != std::string::npos);
     CHECK(link.find("base%20mode%0A") != std::string::npos);

@@ -43,7 +43,9 @@ std::string crashIssueLink(const core::CrashRecord& record, const ConsoleInfo& c
     // what was read from a file is not trusted to be short
     const std::string version = record.version.substr(0, 16);
     const std::string firmware = console.firmware.substr(0, 16);
-    std::string body = "Playtube " + version + "\n";
+    // first, where the reporter writes: the addresses alone do not tell what was on the screen
+    std::string body = "What were you doing when Playtube crashed? Write it here:\n\n\n\n---\n";
+    body += "Playtube " + version + "\n";
     if (!firmware.empty()) {
         body += "Firmware " + firmware + "\n";
     }

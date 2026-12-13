@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.3 (2026-12-13)
+
+- A crash while pictures load is fixed: thumbnails in the WebP format (DeArrow's, and some of YouTube's) could
+  damage the app's memory on the console.
+- The crash report now holds the crash itself (it could hold a later fault of the report's own making), and it
+  asks what you were doing when Playtube stopped.
+
 ## 1.4.2 (2026-12-11)
 
 - Playtube in Arabic: choose it in the settings, or it is picked by itself when the console is in Arabic. The

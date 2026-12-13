@@ -81,6 +81,8 @@ CrashScan scanCrashes(std::string_view text, std::size_t from) {
     // a record starts at its "crash: " mark, wherever it is: the handler may have died while writing the one before
     // (it reads the stack, which can fault again), leaving a line with no end for the next record to follow
     std::size_t mark = text.find(kHead, from);
+    bool cut = false;         // the record before ended in the middle of a line
+    std::int64_t cutTime = 0;  // and was written then
     while (mark != std::string_view::npos) {
         const std::size_t next = text.find(kHead, mark + kHead.size());
         const std::string_view body = text.substr(mark, next == std::string_view::npos ? std::string_view::npos : next - mark);
@@ -105,7 +107,16 @@ CrashScan scanCrashes(std::string_view text, std::size_t from) {
                     rest = last ? std::string_view() : rest.substr(space + 1);
                 }
             }
-            scan.newest = std::move(record);
+            // glued to a cut record of the same moment: the handler's own fault while it read the stack (up to
+            // 1.4.2 it was recorded too), which tells nothing: the record before it is the crash
+            const bool echo = cut && scan.newest.has_value() && record.time >= cutTime && record.time - cutTime <= 2;
+            cut = next != std::string_view::npos && !body.empty() && body.back() != '\n';
+            cutTime = record.time;
+            if (!echo) {
+                scan.newest = std::move(record);
+            }
+        } else {
+            cut = false;
         }
         mark = next;
     }

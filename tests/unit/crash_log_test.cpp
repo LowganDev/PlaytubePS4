@@ -68,6 +68,25 @@ TEST_CASE("crash log: a record written right after a cut one, on the same line, 
     CHECK(scan.newest->instruction == 0x800123);
 }
 
+TEST_CASE("crash log: the handler's own fault, recorded right after the cut record of the same moment, is not the crash") {
+    // as 1.4.2 wrote it on the console: an illegal instruction, then the fault of the handler reading the stack
+    const std::string crash = "crash: Playtube 1.4.2 time 1797183852 signal 4 base 0x400000 address 0x4dd672 rip 0x4dd672 "
+                              "rsp 0x7ee3e3ad0 rbp 0x7ee3e3c60\ncontext: 0x0\nstack: 0x4dbd36 0x4e4fb9 0x12e225c";
+    const std::string echo = "crash: Playtube 1.4.2 time 1797183852 signal 11 base 0x400000 address 0x7ee3e4000 rip "
+                             "0x12dff80 rsp 0x7ee3e3000 rbp 0x7ee3e3100\ncontext: 0x0\nstack: 0x12df150 0x4dbd36\n";
+    const auto scan = scanCrashes(crash + echo, 0);
+    REQUIRE(scan.newest.has_value());
+    CHECK(scan.newest->signal == 4);
+    CHECK(scan.newest->instruction == 0x4dd672);
+    CHECK(scan.end == crash.size() + echo.size());
+    // a later crash glued to a cut record is one of its own
+    const std::string later = "crash: Playtube 1.4.2 time 1797184046 signal 6 base 0x400000 address 0x0 rip 0x400123 rsp "
+                              "0x1 rbp 0x2\ncontext: 0x0\nstack: 0x400400\n";
+    const auto next = scanCrashes(crash + later, 0);
+    REQUIRE(next.newest.has_value());
+    CHECK(next.newest->signal == 6);
+}
+
 TEST_CASE("crash log: a start in the middle of a line, beyond the end, garbage, nothing") {
     const std::string text = kFirst + kSecond;
     const auto middle = scanCrashes(text, 10);  // inside the first record's first line

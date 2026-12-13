@@ -7,6 +7,7 @@ extern "C" {
 #include <libswscale/swscale.h>
 }
 
+#include <algorithm>
 #include <memory>
 
 namespace playtube::player {
@@ -27,6 +28,29 @@ struct ScaleFree {
 };
 
 constexpr std::size_t kMaxBytes = 8u * 1024u * 1024u;
+
+// The converter writes whole groups of pixels (up to 60 bytes past the end of a row, measured on the PS4 with
+// FFmpeg 7.1): into rows padded to 64 bytes with one more group after the last, then copied without the padding.
+constexpr int kRowAlign = 64;
+
+bool toRgba(SwsContext* scale, const AVFrame* frame, std::vector<std::uint8_t>& rgba) {
+    const int width = frame->width;
+    const int height = frame->height;
+    const int stride = (width * 4 + kRowAlign - 1) / kRowAlign * kRowAlign;
+    std::vector<std::uint8_t> padded(static_cast<std::size_t>(stride) * static_cast<std::size_t>(height) + kRowAlign, 0);
+    std::uint8_t* planes[4] = {padded.data(), nullptr, nullptr, nullptr};
+    int strides[4] = {stride, 0, 0, 0};
+    if (sws_scale(scale, frame->data, frame->linesize, 0, height, planes, strides) != height) {
+        return false;
+    }
+    const std::size_t row = static_cast<std::size_t>(width) * 4;
+    rgba.resize(row * static_cast<std::size_t>(height));
+    for (int y = 0; y < height; ++y) {
+        const std::uint8_t* from = padded.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(stride);
+        std::copy(from, from + row, rgba.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * row));
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -68,10 +92,7 @@ bool decodeWebp(const std::string& bytes, int& width, int& height, std::vector<s
     }
     width = frame->width;
     height = frame->height;
-    rgba.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 0);
-    std::uint8_t* planes[4] = {rgba.data(), nullptr, nullptr, nullptr};
-    int strides[4] = {width * 4, 0, 0, 0};
-    return sws_scale(scale.get(), frame->data, frame->linesize, 0, frame->height, planes, strides) == height;
+    return toRgba(scale.get(), frame.get(), rgba);
 }
 
 }  // namespace playtube::player
