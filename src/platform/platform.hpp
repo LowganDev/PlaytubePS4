@@ -29,9 +29,10 @@ void shutdown();
 bool pollEvent(Event& out, std::uint32_t nowMs);
 void swap();
 // Shows a frame drawn on the CPU (RGBA, top-down rows) over the whole window, then swaps. `changed` false shows
-// the last frame again without uploading it.
+// the last frame again without uploading it. When `dirtyY1 >= 0`, only rows [dirtyY0, dirtyY1) are uploaded.
 // With a video layer: the video letterboxed first, then the UI frame over it (premultiplied alpha).
-void presentFrame(const std::uint8_t* rgba, int width, int height, bool changed, const VideoLayer* video = nullptr);
+void presentFrame(const std::uint8_t* rgba, int width, int height, bool changed, const VideoLayer* video = nullptr,
+                  int dirtyY0 = 0, int dirtyY1 = -1);
 Size drawableSize();
 std::uint32_t ticksMs();
 std::string systemLanguage();

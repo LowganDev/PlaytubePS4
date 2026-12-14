@@ -14,6 +14,7 @@
 #include "ui/hints.hpp"
 #include "ui/i18n.hpp"
 #include "ui/label.hpp"
+#include "ui/list.hpp"
 
 namespace playtube::ui {
 
@@ -331,7 +332,8 @@ void Application::update(float dtMs) {
     if (services_.mainQueue.drain() > 0) {
         redraw_ = true;
     }
-    if (animator_.active()) {
+    const bool wasAnimating = animator_.active();
+    if (wasAnimating) {
         redraw_ = true;  // includes the tick that ends an animation
     }
     animator_.tick(dtMs);
@@ -374,9 +376,11 @@ void Application::update(float dtMs) {
             done(status == platform::KeyboardStatus::Done ? std::optional<std::string>(text) : std::nullopt);
         }
     }
-    if (root_->needsLayout() || animator_.active()) {
+    if (root_->needsLayout()) {
         redraw_ = true;
         root_->place({0, 0, screen_.width, screen_.height}, services_.metrics);
+    } else if (wasAnimating) {
+        VirtualList::syncAll(services_.metrics);
     }
     // focus ring: glides from the previous focus to the new one
     View* focused = focus_.focused();

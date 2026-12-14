@@ -234,3 +234,49 @@ TEST_CASE("an image deleted while the frame is recorded is still drawn by that f
     CHECK(w == 0);  // gone after the frame
 }
 
+TEST_CASE("dirty-band tracking skips unchanged bands and matches a full redraw") {
+    render::Surface incremental(128, 128);
+    render::Surface fresh(128, 128);
+    NVGcontext* vgInc = render::createSoftwareCanvas(incremental, 2);
+    NVGcontext* vgFresh = render::createSoftwareCanvas(fresh, 2);
+    REQUIRE(vgInc != nullptr);
+    REQUIRE(vgFresh != nullptr);
+
+    auto drawScene = [](NVGcontext* vg, bool bottomRed) {
+        render::setSoftwareClearColor(vg, 10, 12, 14, 255);
+        nvgBeginFrame(vg, 128, 128, 1);
+        nvgBeginPath(vg);
+        nvgRect(vg, 8, 8, 48, 24);
+        nvgFillColor(vg, nvgRGBA(40, 200, 80, 255));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, 16, 88, 96, 28, 6);
+        nvgFillColor(vg, bottomRed ? nvgRGBA(240, 40, 40, 255) : nvgRGBA(40, 80, 240, 255));
+        nvgFill(vg);
+        nvgEndFrame(vg);
+    };
+
+    // Frame 1: full screen dirty
+    drawScene(vgInc, false);
+    const render::DirtyRows first = render::lastDirtyRows(vgInc);
+    CHECK(first.y0 == 0);
+    CHECK(first.y1 == 128);
+
+    // Frame 2: identical scene -> nothing dirty
+    drawScene(vgInc, false);
+    const render::DirtyRows identical = render::lastDirtyRows(vgInc);
+    CHECK(identical.empty());
+
+    // Frame 3: only bottom rect changes -> top bands skipped, pixels match a fresh draw
+    drawScene(vgInc, true);
+    const render::DirtyRows partial = render::lastDirtyRows(vgInc);
+    CHECK(partial.y0 >= 64);
+    CHECK(partial.y1 <= 128);
+
+    drawScene(vgFresh, true);
+    CHECK(incremental.rgba == fresh.rgba);
+
+    render::destroySoftwareCanvas(vgInc);
+    render::destroySoftwareCanvas(vgFresh);
+}
+

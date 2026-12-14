@@ -437,8 +437,10 @@ std::uint32_t div255Lanes(std::uint32_t v) { return ((v + kHalf + ((v >> 8) & kL
 // One constant colour over `count` pixels: the blend table, or a plain store when it is opaque.
 void constantSpan(std::uint8_t* d, int count, const BlendTable& table, bool opaque, const std::uint8_t* solid) {
     if (opaque) {
-        for (int i = 0; i < count; ++i, d += 4) {
-            std::memcpy(d, solid, 4);
+        const std::uint32_t px = load32(solid);
+        auto* dst = reinterpret_cast<std::uint32_t*>(d);
+        for (int i = 0; i < count; ++i) {
+            dst[i] = px;
         }
         return;
     }
@@ -527,6 +529,54 @@ void imageSpan(std::uint8_t* d, int count, const ColumnSample* columns, const Im
     }
 }
 
+// 1:1 whole-pixel RGBA image span (no bilinear filtering needed): used for alpha-blended glow sprites & fading images.
+void imageSpan1to1(std::uint8_t* d, int count, const std::uint8_t* src, const ImageRow& r) {
+    const bool uniform = r.factor[0] == r.factor[1] && r.factor[1] == r.factor[2] && r.factor[2] == r.factor[3];
+    const auto f = static_cast<std::uint32_t>(r.factor[0]);
+    for (int i = 0; i < count; ++i, d += 4, src += 4) {
+        const std::uint32_t p = load32(src);
+        if (p == 0) {
+            continue;  // fully transparent texel (common in glow margins): skip destination load/store
+        }
+        std::uint32_t rb = p & kLanes;
+        std::uint32_t ga = (p >> 8) & kLanes;
+        if (r.type == TexType::Straight) {
+            const std::uint32_t alpha = ga >> 16;
+            if (alpha == 0) {
+                continue;
+            }
+            rb = div255Lanes(rb * alpha);
+            ga = div255Lanes((ga & 0xFFu) * alpha) | (alpha << 16);
+        }
+        if (uniform) {
+            if (f != 256) {
+                rb = ((rb * f + kHalf) >> 8) & kLanes;
+                ga = ((ga * f + kHalf) >> 8) & kLanes;
+            }
+        } else {
+            const auto scale = [](std::uint32_t v, int k) { return (v * static_cast<std::uint32_t>(k) + 128) >> 8; };
+            rb = scale(rb & 0xFFu, r.factor[0]) | (scale(rb >> 16, r.factor[2]) << 16);
+            ga = scale(ga & 0xFFu, r.factor[1]) | (scale(ga >> 16, r.factor[3]) << 16);
+        }
+        const std::uint32_t alpha = ga >> 16;
+        if (alpha == 0 && rb == 0 && ga == 0) {
+            continue;
+        }
+        if (alpha < 255) {
+            const std::uint32_t dest = load32(d);
+            const std::uint32_t keep = 255 - alpha;
+            rb += div255Lanes((dest & kLanes) * keep);
+            ga += div255Lanes(((dest >> 8) & kLanes) * keep);
+            if (((rb | ga) & 0xFF00FF00u) != 0) {
+                rb = std::min(rb & 0xFFFFu, 255u) | (std::min(rb >> 16, 255u) << 16);
+                ga = std::min(ga & 0xFFFFu, 255u) | (std::min(ga >> 16, 255u) << 16);
+            }
+        }
+        const std::uint32_t out = rb | (ga << 8);
+        std::memcpy(d, &out, 4);
+    }
+}
+
 // Glyph coverage (alpha atlas, integer bilinear) tinted by the paint colour, then blended.
 void textSpan(std::uint8_t* d, int count, const ColumnSample* columns, const ImageRow& r) {
     const auto f = [&r](int k) { return static_cast<std::uint32_t>(r.factor[k]); };
@@ -584,6 +634,10 @@ struct Shape {
     Vertex b{};
     Vertex c{};
     double area = 0;
+    // axis-aligned rectangle (glyph quads and nvgRect): constant [rectXs, rectXe) on every row in [y0, y1)
+    bool axisRect = false;
+    int rectXs = 0;
+    int rectXe = 0;
     // text glyph quads: an axis-aligned rectangle whose u/v go linearly from (s0, t0) to (s1, t1)
     bool textRect = false;
     float rx0 = 0;
@@ -713,6 +767,30 @@ void convexPolygon(Surface& s, const Rows& rows, const DrawState& st, const Pain
     shape.x1 = clampCoordinate(std::ceil(maxX), s.width);
     shape.y0 = y0;
     shape.y1 = y1;
+    // Detect axis-aligned rectangle (nvgRect): every edge is horizontal or vertical
+    if (shape.edgeCount == 4) {
+        bool axisAligned = true;
+        for (int i = 0; i < 4; ++i) {
+            if (shape.edges[i].a != 0.0 && shape.edges[i].b != 0.0) {
+                axisAligned = false;
+                break;
+            }
+        }
+        if (axisAligned) {
+            int rxs = clampCoordinate(std::ceil(minX - 0.5), s.width);
+            int rxe = clampCoordinate(std::ceil(maxX - 0.5), s.width);
+            int rys = std::max(rows.begin, clampCoordinate(std::ceil(minY - 0.5), s.height));
+            int rye = std::min(rows.end, clampCoordinate(std::ceil(maxY - 0.5), s.height));
+            if (rxs >= rxe || rys >= rye) {
+                return;
+            }
+            shape.axisRect = true;
+            shape.rectXs = rxs;
+            shape.rectXe = rxe;
+            shape.y0 = rys;
+            shape.y1 = rye;
+        }
+    }
     fillShape(s, rows, st, p, edgeAA, shape);
 }
 
@@ -749,13 +827,24 @@ void textQuad(Surface& s, const Rows& rows, const DrawState& st, const Paint& p,
     for (int i = 0; i < 4; ++i) {
         shape.edges[shape.edgeCount++] = makeEdge(corners[i], corners[(i + 1) % 4]);  // positive area: inside > 0
     }
+    const int rys = std::max(rows.begin, clampCoordinate(std::ceil(static_cast<double>(a.y) - 0.5), s.height));
+    const int rye = std::min(rows.end, clampCoordinate(std::ceil(static_cast<double>(b.y) - 0.5), s.height));
+    const int rxs = clampCoordinate(std::ceil(static_cast<double>(a.x) - 0.5), s.width);
+    const int rxe = clampCoordinate(std::ceil(static_cast<double>(b.x) - 0.5), s.width);
+    if (rys >= rye || rxs >= rxe) {
+        rows.tally->offRows += 1;
+        return;
+    }
     shape.corners = corners;
     shape.cornerCount = 4;
     shape.front = true;
-    shape.x0 = clampCoordinate(std::floor(static_cast<double>(a.x)), s.width);
-    shape.x1 = clampCoordinate(std::ceil(static_cast<double>(b.x)), s.width);
-    shape.y0 = y0;
-    shape.y1 = y1;
+    shape.x0 = rxs;
+    shape.x1 = rxe;
+    shape.y0 = rys;
+    shape.y1 = rye;
+    shape.axisRect = true;
+    shape.rectXs = rxs;
+    shape.rectXe = rxe;
     shape.textRect = true;
     shape.rx0 = a.x;
     shape.ry0 = a.y;
@@ -880,51 +969,55 @@ void fillShape(Surface& s, const Rows& rows, const DrawState& st, const Paint& p
 
     for (int y = y0; y < y1; ++y) {
         const double py = y + 0.5;
-        // the inside test, exactly as the rule states it (the same expressions as the general path)
-        auto insideAt = [&](int x) {
-            const double px = x + 0.5;
+        int xs = shape.rectXs;
+        int xe = shape.rectXe;
+        if (!shape.axisRect) {
+            // the inside test, exactly as the rule states it (the same expressions as the general path)
+            auto insideAt = [&](int x) {
+                const double px = x + 0.5;
+                for (int k = 0; k < shape.edgeCount; ++k) {
+                    const Edge& e = shape.edges[k];
+                    if (!inside(e.a * px + e.b * py + e.c, e)) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            // span from the edge equations, then corrected so that it is exactly the set insideAt accepts
+            double lo = x0;
+            double hi = x1;
+            bool empty = false;
             for (int k = 0; k < shape.edgeCount; ++k) {
                 const Edge& e = shape.edges[k];
-                if (!inside(e.a * px + e.b * py + e.c, e)) {
-                    return false;
+                const double rest = e.b * py + e.c;
+                if (e.a > 0) {
+                    lo = std::max(lo, std::floor(-rest / e.a - 0.5));
+                } else if (e.a < 0) {
+                    hi = std::min(hi, std::ceil(-rest / e.a - 0.5) + 1.0);
+                } else if (!inside(rest, e)) {
+                    empty = true;
                 }
             }
-            return true;
-        };
-        // span from the edge equations, then corrected so that it is exactly the set insideAt accepts
-        double lo = x0;
-        double hi = x1;
-        bool empty = false;
-        for (int k = 0; k < shape.edgeCount; ++k) {
-            const Edge& e = shape.edges[k];
-            const double rest = e.b * py + e.c;
-            if (e.a > 0) {
-                lo = std::max(lo, std::floor(-rest / e.a - 0.5));
-            } else if (e.a < 0) {
-                hi = std::min(hi, std::ceil(-rest / e.a - 0.5) + 1.0);
-            } else if (!inside(rest, e)) {
-                empty = true;
+            if (empty || !(lo < hi)) {
+                continue;
             }
-        }
-        if (empty || !(lo < hi)) {
-            continue;
-        }
-        int xs = std::max(x0, std::min(x1, static_cast<int>(lo)));
-        int xe = std::max(xs, std::min(x1, static_cast<int>(hi)));
-        while (xs < xe && !insideAt(xs)) {
-            ++xs;
-        }
-        while (xs > x0 && insideAt(xs - 1)) {
-            --xs;
-        }
-        while (xe > xs && !insideAt(xe - 1)) {
-            --xe;
-        }
-        while (xe < x1 && xe >= xs && insideAt(xe)) {
-            ++xe;
-        }
-        if (xs >= xe) {
-            continue;
+            xs = std::max(x0, std::min(x1, static_cast<int>(lo)));
+            xe = std::max(xs, std::min(x1, static_cast<int>(hi)));
+            while (xs < xe && !insideAt(xs)) {
+                ++xs;
+            }
+            while (xs > x0 && insideAt(xs - 1)) {
+                --xs;
+            }
+            while (xe > xs && !insideAt(xe - 1)) {
+                --xe;
+            }
+            while (xe < x1 && xe >= xs && insideAt(xe)) {
+                ++xe;
+            }
+            if (xs >= xe) {
+                continue;
+            }
         }
         rows.tally->rows += 1;
         const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(s.width);
@@ -1047,10 +1140,16 @@ void fillShape(Surface& s, const Rows& rows, const DrawState& st, const Paint& p
                 const ColumnSample* columns = &(*rows.columns)[static_cast<std::size_t>(fs - x0)];
                 if (text) {
                     textSpan(d, fe - fs, columns, imageRow);
-                } else if (opaqueImage && identityColumns && imageRow.wy == 0) {
-                    std::memcpy(d, imageRow.row0 + static_cast<std::size_t>(columns->xa) * 4,
-                                static_cast<std::size_t>(fe - fs) * 4);  // 1:1 on whole pixels
-                    rows.tally->copied += fe - fs;
+                } else if (identityColumns && imageRow.wy == 0) {
+                    const std::uint8_t* src = imageRow.row0 + static_cast<std::size_t>(columns->xa) * 4;
+                    if (opaqueImage) {
+                        std::memcpy(d, src, static_cast<std::size_t>(fe - fs) * 4);  // 1:1 on whole pixels
+                        rows.tally->copied += fe - fs;
+                    } else if (p.texType != TexType::Alpha) {
+                        imageSpan1to1(d, fe - fs, src, imageRow);
+                    } else {
+                        imageSpan(d, fe - fs, columns, imageRow);
+                    }
                 } else {
                     imageSpan(d, fe - fs, columns, imageRow);
                 }
@@ -1084,19 +1183,25 @@ Surface::Surface(int w, int h)
       rgba(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4),
       stencil(static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {}
 
-void Surface::clear(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) {
-    if (rgba.empty()) {
+void Surface::clearRows(int rowBegin, int rowEnd, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) {
+    const int y0 = std::max(0, rowBegin);
+    const int y1 = std::min(height, rowEnd);
+    if (y0 >= y1 || width <= 0 || rgba.empty()) {
         return;
     }
-    rgba[0] = r;
-    rgba[1] = g;
-    rgba[2] = b;
-    rgba[3] = a;
-    for (std::size_t filled = 4; filled < rgba.size();) {  // doubling copies of the first pixel
-        const std::size_t count = std::min(filled, rgba.size() - filled);
-        std::memcpy(rgba.data() + filled, rgba.data(), count);
-        filled += count;
+    const std::uint8_t color[4] = {r, g, b, a};
+    const std::uint32_t px = load32(color);
+    const std::size_t start = static_cast<std::size_t>(y0) * static_cast<std::size_t>(width);
+    const std::size_t count = static_cast<std::size_t>(y1 - y0) * static_cast<std::size_t>(width);
+    auto* dst = reinterpret_cast<std::uint32_t*>(rgba.data()) + start;
+    for (std::size_t i = 0; i < count; ++i) {
+        dst[i] = px;
     }
+}
+
+void Surface::clear(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) {
+    ++clearVersion;
+    clearRows(0, height, r, g, b, a);
     std::fill(stencil.begin(), stencil.end(), 0);
 }
 

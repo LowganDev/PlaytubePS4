@@ -465,18 +465,22 @@ int run(const Options& options) {
             const platform::Size size = platform::drawableSize();
             const auto rasterStart = std::chrono::steady_clock::now();
             double viewsMs = 0;
+            render::DirtyRows dirty{0, surface.height};
             if (software) {
                 if (redraw) {
                     if (frame >= 3) {
                         render::resetRasterStats();
                     }
                     const ui::Color clear = application.clearColor();
-                    surface.clear(clear.r, clear.g, clear.b, clear.a);
+                    render::setSoftwareClearColor(vg, clear.r, clear.g, clear.b, clear.a);
                     nvgBeginFrame(vg, static_cast<float>(surface.width), static_cast<float>(surface.height), 1.0f);
                     application.draw(vg);
                     viewsMs = millisecondsSince(rasterStart);
                     nvgEndFrame(vg);
+                    dirty = render::lastDirtyRows(vg);
                     application.markDrawn();
+                } else {
+                    dirty = {0, 0};
                 }
             } else {
                 const float ratio = static_cast<float>(size.width) / kLogicalWidth;
@@ -529,9 +533,11 @@ int run(const Options& options) {
                 if (videoSource != nullptr) {
                     platform::VideoLayer layer = videoSource->videoLayer();
                     layer.changed = newPicture;
-                    platform::presentFrame(surface.rgba.data(), surface.width, surface.height, redraw, &layer);
+                    platform::presentFrame(surface.rgba.data(), surface.width, surface.height, redraw, &layer, dirty.y0,
+                                           dirty.y1);
                 } else {
-                    platform::presentFrame(surface.rgba.data(), surface.width, surface.height, redraw);
+                    platform::presentFrame(surface.rgba.data(), surface.width, surface.height, redraw, nullptr, dirty.y0,
+                                           dirty.y1);
                 }
             } else {
                 platform::swap();

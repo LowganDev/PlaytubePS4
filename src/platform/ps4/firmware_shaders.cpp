@@ -264,6 +264,26 @@ void drawQuadAt(GLuint program, float left, float top, float right, float bottom
     if (buffer == 0) {
         glGenBuffers(1, &buffer);
     }
+    struct CachedAttribs {
+        GLuint program = 0;
+        GLint loc[2] = {-1, -1};
+        int count = 0;
+        bool second = false;
+    };
+    static CachedAttribs cached;
+    const bool wantSecond = isPositionsSecond(program);
+    if (cached.program != program || cached.second != wantSecond) {
+        std::vector<GLint> locations = attributeLocations(program);
+        if (locations.size() >= 2 && wantSecond) {
+            std::swap(locations[0], locations[1]);
+        }
+        cached.program = program;
+        cached.second = wantSecond;
+        cached.count = static_cast<int>(std::min<std::size_t>(locations.size(), 2));
+        for (int i = 0; i < cached.count; ++i) {
+            cached.loc[i] = locations[static_cast<std::size_t>(i)];
+        }
+    }
     const float vTop = flipV ? 1.0f : 0.0f;
     const float vBottom = flipV ? 0.0f : 1.0f;
     // triangle strip: top-left, top-right, bottom-left, bottom-right (clip space y up); then texture coordinates
@@ -272,19 +292,15 @@ void drawQuadAt(GLuint program, float left, float top, float right, float bottom
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
     glBufferData(GL_ARRAY_BUFFER, sizeof(data), data, GL_STREAM_DRAW);
     glUseProgram(program);
-    std::vector<GLint> locations = attributeLocations(program);
-    if (locations.size() >= 2 && isPositionsSecond(program)) {
-        std::swap(locations[0], locations[1]);
-    }
-    for (std::size_t i = 0; i < locations.size() && i < 2; ++i) {
-        const auto location = static_cast<GLuint>(locations[i]);
+    for (int i = 0; i < cached.count; ++i) {
+        const auto location = static_cast<GLuint>(cached.loc[i]);
         glEnableVertexAttribArray(location);
         glVertexAttribPointer(location, 2, GL_FLOAT, GL_FALSE, 0,
-                              reinterpret_cast<const void*>(i * 8 * sizeof(float)));  // NOLINT: GL buffer offset
+                              reinterpret_cast<const void*>(static_cast<std::size_t>(i) * 8 * sizeof(float)));  // NOLINT: GL buffer offset
     }
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    for (std::size_t i = 0; i < locations.size() && i < 2; ++i) {
-        glDisableVertexAttribArray(static_cast<GLuint>(locations[i]));
+    for (int i = 0; i < cached.count; ++i) {
+        glDisableVertexAttribArray(static_cast<GLuint>(cached.loc[i]));
     }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }

@@ -10,11 +10,13 @@ namespace playtube::render {
 struct Surface {
     Surface(int width, int height);
     void clear(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a);  // colour, and the stencil to 0
+    void clearRows(int rowBegin, int rowEnd, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a);
 
     int width;
     int height;
     std::vector<std::uint8_t> rgba;
     std::vector<std::uint8_t> stencil;
+    std::uint64_t clearVersion = 0;
 };
 
 // A sampled image. RGBA: 4 bytes per texel. Alpha-only (the font atlas): 1 byte, sampled as (L, L, L, 1) like the
@@ -90,6 +92,9 @@ public:
     ~Band();
     Band(const Band&) = delete;
     Band& operator=(const Band&) = delete;
+
+    int rowBegin() const { return rowBegin_; }
+    int rowEnd() const { return rowEnd_; }
 
     void draw(Surface& surface, const DrawState& state, const Paint& paint, bool edgeAA, Primitive primitive,
               const Vertex* vertices, int count);

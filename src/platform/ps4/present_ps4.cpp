@@ -2,6 +2,8 @@
 // the console's own precompiled shaders are used, nothing is shipped).
 #include <GLES2/gl2.h>
 
+#include <algorithm>
+
 #include "core/log.hpp"
 #include "platform/platform.hpp"
 #include "platform/ps4/firmware_shaders.hpp"
@@ -91,7 +93,8 @@ void drawVideo(Presenter& p, const VideoLayer& video, int screenWidth, int scree
 
 }  // namespace
 
-void presentFrame(const std::uint8_t* rgba, int width, int height, bool changed, const VideoLayer* video) {
+void presentFrame(const std::uint8_t* rgba, int width, int height, bool changed, const VideoLayer* video, int dirtyY0,
+                  int dirtyY1) {
     Presenter& p = gPresenter;
     if (p.failed) {
         swap();
@@ -104,6 +107,8 @@ void presentFrame(const std::uint8_t* rgba, int width, int height, bool changed,
             return;
         }
         changed = true;
+        dirtyY0 = 0;
+        dirtyY1 = height;
     }
     Size size = drawableSize();
     if (p.frames == 0) {
@@ -127,8 +132,13 @@ void presentFrame(const std::uint8_t* rgba, int width, int height, bool changed,
     }
     glBindTexture(GL_TEXTURE_2D, p.texture);
     if (changed) {
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        const int y0 = std::clamp(dirtyY0, 0, height);
+        const int y1 = dirtyY1 < 0 ? height : std::clamp(dirtyY1, 0, height);
+        if (y1 > y0) {
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, width, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE,
+                            rgba + static_cast<std::size_t>(y0) * static_cast<std::size_t>(width) * 4u);
+        }
     }
     ps4::drawQuad(p.program, kUnitSquare, kFlipV);
     glDisable(GL_BLEND);

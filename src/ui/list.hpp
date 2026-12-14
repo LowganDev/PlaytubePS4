@@ -46,12 +46,15 @@ public:
     void onDescendantFocused(View* view) override;
     // the focused item last: it grows over its neighbours
     void draw(NVGcontext* vg) const override;
+    // updates materialized items for all live lists whose visible range changed (avoids full-tree layout on ticks)
+    static bool syncAll(TextMetrics& metrics);
 
 protected:
     int count() const { return source_ ? source_->count() : 0; }
     int indexOf(const View* view) const;
     View* materialize(int index);
     void layout(TextMetrics& metrics) override;
+    bool syncVisible(TextMetrics& metrics);
     void scrollTo(float target);
 
     virtual Rect itemRect(int index) const = 0;           // in content coordinates
@@ -61,6 +64,8 @@ protected:
 
     float scroll_ = 0;
     int focused_ = 0;
+    int lastFirst_ = 0;
+    int lastLast_ = -1;
     Size laidOut_{-1, -1};
 
 private:
