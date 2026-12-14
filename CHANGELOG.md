@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.4 (2026-12-14)
+
+- A faster interface: only the parts of the screen that changed are drawn again. On a PS4, the menus are drawn
+  in about half the time, and a video skips far fewer pictures while the player's bar is shown. (contributed by
+  @laika02)
+
 ## 1.4.3 (2026-12-13)
 
 - A crash while pictures load is fixed: thumbnails in the WebP format (DeArrow's, and some of YouTube's) could
