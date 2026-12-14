@@ -104,6 +104,16 @@ Rect View::absoluteFrame() const {
     return rect;
 }
 
+Rect View::targetAbsoluteFrame() const {
+    Rect rect = frame;
+    for (const View* p = parent_; p != nullptr; p = p->parent_) {
+        const Point offset = p->targetContentOffset();
+        rect.x += p->frame.x + offset.x;
+        rect.y += p->frame.y + offset.y;
+    }
+    return rect;
+}
+
 Size resolveSize(View& view, Size available, TextMetrics& metrics) {
     const Size avail{std::max(0.0f, available.width - view.margin.horizontal()),
                      std::max(0.0f, available.height - view.margin.vertical())};

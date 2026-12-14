@@ -297,12 +297,19 @@ void VideoCard::draw(NVGcontext* vg) const {
         return;
     }
     const ui::Rect picture = children().front()->frame;
-    // the glow: accent at 30 %, 50 px soft, 18 px lower, under the grown picture
+    // On PS4 software rendering, scaling a 556x313 thumbnail disables the 1:1 memcpy fast path and forces per-pixel
+    // bilinear filtering on both the focused and unfocusing cards. Keep the whole-pixel lift, glow, and accent ring.
+#ifdef PLAYTUBE_PS4
+    const float grow = 0.0f;
+#else
     const float grow = 0.07f * p;
+#endif
+    const float lift = static_cast<float>(std::round(static_cast<double>(6.0f * p)));
+    const float glowDrop = static_cast<float>(std::round(static_cast<double>(18.0f * p)));
     const float w = picture.width * (1 + grow);
     const float h = picture.height * (1 + grow);
     const float x = picture.x - (w - picture.width) / 2;
-    const float y = picture.y - (h - picture.height) / 2 - 6 * p + 18 * p;
+    const float y = picture.y - (h - picture.height) / 2 - lift + glowDrop;
     const int image = glowSprite(vg, static_cast<int>(picture.width), static_cast<int>(picture.height));
     if (image > 0) {
         const float margin = kGlowFeather * (1 + grow);
@@ -315,8 +322,8 @@ void VideoCard::draw(NVGcontext* vg) const {
         const float inset = ui::theme().radius * (1 + grow);
         const float holeLeft = x + inset;
         const float holeRight = x + w - inset;
-        const float holeTop = y - 18 * p + inset;
-        const float holeBottom = y - 18 * p + h - inset;
+        const float holeTop = y - glowDrop + inset;
+        const float holeBottom = y - glowDrop + h - inset;
         const float rects[4][4] = {{left, top, right - left, holeTop - top},
                                    {left, holeTop, holeLeft - left, holeBottom - holeTop},
                                    {holeRight, holeTop, right - holeRight, holeBottom - holeTop},
@@ -334,9 +341,13 @@ void VideoCard::draw(NVGcontext* vg) const {
     const float cx = picture.x + picture.width / 2;
     const float cy = picture.y + picture.height / 2;
     nvgSave(vg);
-    nvgTranslate(vg, cx, cy - 6 * p);
-    nvgScale(vg, 1 + grow, 1 + grow);
-    nvgTranslate(vg, -cx, -cy);
+    if (grow > 0.0f) {
+        nvgTranslate(vg, cx, cy - lift);
+        nvgScale(vg, 1 + grow, 1 + grow);
+        nvgTranslate(vg, -cx, -cy);
+    } else {
+        nvgTranslate(vg, 0, -lift);
+    }
     ui::Box::draw(vg);
     const ui::Color accent = ui::theme().accent;
     const float gap = kRingGap + kRingWidth / 2;

@@ -56,7 +56,7 @@ TEST_CASE("the identity colours") {
     CHECK(same(t.text, Color{0xF2, 0xF2, 0xF5, 0xFF}));
     CHECK(same(t.textSecondary, Color{0x9A, 0x9C, 0xA8, 0xFF}));
     CHECK(t.radius == doctest::Approx(12));
-    CHECK(t.focusMs == doctest::Approx(250));
+    CHECK(t.focusMs == doctest::Approx(120));
 }
 
 TEST_CASE("the smooth easing starts fast and settles") {

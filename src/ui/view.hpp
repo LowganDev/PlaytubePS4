@@ -75,7 +75,9 @@ public:
     // geometry: frame relative to the parent's top-left (before the parent's content offset)
     Rect frame;
     Rect absoluteFrame() const;
+    Rect targetAbsoluteFrame() const;
     virtual Point contentOffset() const { return {0, 0}; }
+    virtual Point targetContentOffset() const { return contentOffset(); }
 
     virtual Size measure(Size available, TextMetrics& metrics);
     void place(const Rect& rect, TextMetrics& metrics);

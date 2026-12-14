@@ -92,9 +92,23 @@ TEST_CASE("a long row only materializes a window of items") {
     }
     CHECK(row->focusedIndex() == 20);
     CHECK(f.focusedIndex() == 20);
-    CHECK(row->scrollOffset() == doctest::Approx(20 * 110));
+    CHECK(row->scrollOffset() == doctest::Approx(20 * 110 + 100 - 1000));
     CHECK(row->materializedCount() <= 25);
     CHECK(source->created <= 30);
+}
+
+TEST_CASE("moving among items already on screen does not scroll the row") {
+    Fixture f;
+    HList* row = addRow(f.root, 30);
+    f.settle();
+    REQUIRE(f.focus.focus(row));
+    // items are 100px wide with 10px spacing inside a 1000px viewport: items 0..8 all fit
+    for (int i = 0; i < 4; ++i) {
+        CHECK(f.focus.move(Direction::Right));
+        f.settle();
+    }
+    CHECK(row->focusedIndex() == 4);
+    CHECK(row->scrollOffset() == doctest::Approx(0));
 }
 
 TEST_CASE("the row stops at both ends and scrolls no further than its content") {

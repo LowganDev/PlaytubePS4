@@ -112,12 +112,12 @@ bool FocusManager::move(Direction direction) {
     }
     std::vector<View*> candidates;
     collect(scope_, focused_, candidates);
-    const Rect from = focused_->absoluteFrame();
+    const Rect from = focused_->targetAbsoluteFrame();
     View* best = nullptr;
     float bestScore = std::numeric_limits<float>::max();
     float bestCenter = std::numeric_limits<float>::max();
     for (View* candidate : candidates) {
-        const Rect to = candidate->absoluteFrame();
+        const Rect to = candidate->targetAbsoluteFrame();
         if (!inDirection(from, to, direction)) {
             continue;
         }

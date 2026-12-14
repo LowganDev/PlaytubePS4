@@ -17,10 +17,10 @@ TEST_CASE("action names round-trip") {
 TEST_CASE("a held direction repeats after the delay, then at the interval") {
     KeyRepeat repeat;
     repeat.press(Action::Down, 0);
-    CHECK_FALSE(repeat.poll(399).has_value());
-    CHECK(repeat.poll(400) == Action::Down);
-    CHECK_FALSE(repeat.poll(479).has_value());
-    CHECK(repeat.poll(480) == Action::Down);
+    CHECK_FALSE(repeat.poll(KeyRepeat::kDelayMs - 1).has_value());
+    CHECK(repeat.poll(KeyRepeat::kDelayMs) == Action::Down);
+    CHECK_FALSE(repeat.poll(KeyRepeat::kDelayMs + KeyRepeat::kIntervalMs - 1).has_value());
+    CHECK(repeat.poll(KeyRepeat::kDelayMs + KeyRepeat::kIntervalMs) == Action::Down);
     repeat.release(Action::Down);
     CHECK_FALSE(repeat.poll(1000).has_value());
 }
@@ -35,8 +35,8 @@ TEST_CASE("the last pressed direction wins and a long frame does not burst") {
     KeyRepeat repeat;
     repeat.press(Action::Left, 0);
     repeat.press(Action::Right, 100);
-    CHECK_FALSE(repeat.poll(499).has_value());
-    CHECK(repeat.poll(500) == Action::Right);
+    CHECK_FALSE(repeat.poll(100 + KeyRepeat::kDelayMs - 1).has_value());
+    CHECK(repeat.poll(100 + KeyRepeat::kDelayMs) == Action::Right);
     repeat.release(Action::Left);
     CHECK(repeat.poll(2000) == Action::Right);
     CHECK_FALSE(repeat.poll(2001).has_value());

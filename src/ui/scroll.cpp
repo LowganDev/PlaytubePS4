@@ -43,6 +43,7 @@ void VScroll::layout(TextMetrics& metrics) {
                  size.height},
                 metrics);
     offset_ = std::clamp(offset_, 0.0f, maxOffset());
+    targetOffset_ = std::clamp(targetOffset_, 0.0f, maxOffset());
 }
 
 float VScroll::maxOffset() const {
@@ -51,6 +52,15 @@ float VScroll::maxOffset() const {
 
 void VScroll::scrollTo(float target) {
     target = std::clamp(target, 0.0f, maxOffset());
+    targetOffset_ = target;
+    const float diff = target > offset_ ? target - offset_ : offset_ - target;
+    if (diff < 0.5f) {
+        if (Animator* animator = context().animator) {
+            animator->cancelTarget(&offset_);
+        }
+        offset_ = target;
+        return;
+    }
     if (Animator* animator = context().animator) {
         animator->animate(&offset_, target, theme().scrollMs, Easing::EaseOutCubic, this);
     } else {
@@ -105,9 +115,9 @@ void VScroll::onDescendantFocused(View* view) {
     }
     const float bottom = top + view->frame.height;
     const float viewport = frame.height - padding.vertical();
-    if (top - nearestMargin < offset_) {
+    if (top - nearestMargin < targetOffset_) {
         scrollTo(top - nearestMargin);
-    } else if (bottom + nearestBottomMargin > offset_ + viewport) {
+    } else if (bottom + nearestBottomMargin > targetOffset_ + viewport) {
         scrollTo(bottom + nearestBottomMargin - viewport);
     }
 }

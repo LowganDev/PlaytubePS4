@@ -88,14 +88,14 @@ struct Theme {
     float fontHeading = 30;  // row titles
     float fontLogo = 40;
     float fontDisplay = 84;  // details title
-    float focusMs = 250;
-    float pushMs = 350;      // a pushed screen fades in and rises
-    float popMs = 250;       // the screen revealed by pop, or a replaced one, fades in
-    float revealMs = 350;    // rows arriving on a screen
-    float revealGapMs = 35;  // between two arriving rows
+    float focusMs = 120;
+    float pushMs = 160;      // a pushed screen fades in and rises
+    float popMs = 120;       // the screen revealed by pop, or a replaced one, fades in
+    float revealMs = 160;    // rows arriving on a screen
+    float revealGapMs = 20;  // between two arriving rows
     float revealRise = 30;
-    float scrollMs = 400;
-    float fadeMs = 150;
+    float scrollMs = 190;
+    float fadeMs = 100;
 };
 
 // The accent setting's choices.

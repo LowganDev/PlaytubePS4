@@ -18,7 +18,7 @@ bool isDirection(Action action);
 // gives one repeat, never a burst.
 class KeyRepeat {
 public:
-    static constexpr std::uint32_t kDelayMs = 400;
+    static constexpr std::uint32_t kDelayMs = 260;
     static constexpr std::uint32_t kIntervalMs = 80;
 
     void press(Action action, std::uint32_t nowMs);

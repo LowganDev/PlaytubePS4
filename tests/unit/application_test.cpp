@@ -385,10 +385,10 @@ TEST_CASE("a pushed screen fades in and rises; the screen revealed by pop fades 
     CHECK(second->shiftY == doctest::Approx(0));
     rig.app->pop();
     CHECK(first->opacity == doctest::Approx(0));
-    rig.frames(8);  // 133 ms
+    rig.frames(4);  // 67 ms
     CHECK(first->opacity > 0.5f);
     CHECK(first->opacity < 1.0f);
-    rig.frames(8);
+    rig.frames(5);
     CHECK(first->opacity == doctest::Approx(1));
 }
 
@@ -433,10 +433,10 @@ TEST_CASE("rows arrive one after the other, at most twelve of them animated") {
     CHECK(rows[1]->opacity == doctest::Approx(0));
     CHECK(rows[1]->shiftY == doctest::Approx(30));
     CHECK(rows[13]->opacity == doctest::Approx(1));  // the 13th revealed row shows at once
-    rig.frames(3);  // 50 ms
+    rig.frames(2);  // 33 ms
     CHECK(rows[1]->opacity > 0);
-    CHECK(rows[3]->opacity == doctest::Approx(0));  // starts 70 ms later
-    rig.frames(42);  // 750 ms: the 12th started at 385 ms
+    CHECK(rows[3]->opacity == doctest::Approx(0));  // starts 40 ms later
+    rig.frames(26);  // 467 ms: the 12th started at 220 ms
     CHECK(rows[12]->opacity == doctest::Approx(1));
     CHECK(rows[12]->shiftY == doctest::Approx(0));
 }

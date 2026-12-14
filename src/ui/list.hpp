@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <functional>
 #include <map>
 #include <memory>
@@ -63,6 +64,7 @@ protected:
     virtual float maxScroll() const = 0;
 
     float scroll_ = 0;
+    float targetScroll_ = 0;
     int focused_ = 0;
     int lastFirst_ = 0;
     int lastLast_ = -1;
@@ -84,7 +86,8 @@ class HList : public VirtualList {
 public:
     HList(Size itemSize, float spacing);
     Size measure(Size available, TextMetrics& metrics) override;
-    Point contentOffset() const override { return {-scroll_, 0}; }
+    Point contentOffset() const override { return {-static_cast<float>(std::round(static_cast<double>(scroll_))), 0}; }
+    Point targetContentOffset() const override { return {-targetScroll_, 0}; }
     View* navigate(View* from, Direction direction) override;
 
 protected:
@@ -99,7 +102,8 @@ public:
     Grid(Size itemSize, float spacing, int columns);
     int columns;
     Size measure(Size available, TextMetrics& metrics) override;
-    Point contentOffset() const override { return {0, -scroll_}; }
+    Point contentOffset() const override { return {0, -static_cast<float>(std::round(static_cast<double>(scroll_)))}; }
+    Point targetContentOffset() const override { return {0, -targetScroll_}; }
     View* navigate(View* from, Direction direction) override;
 
 protected:

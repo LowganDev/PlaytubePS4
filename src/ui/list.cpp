@@ -55,6 +55,7 @@ void VirtualList::setSource(std::unique_ptr<DataSource> source) {
     source_ = std::move(source);
     focused_ = 0;
     scroll_ = 0;
+    targetScroll_ = 0;
     lastFirst_ = 0;
     lastLast_ = -1;
     nearEndFiredAt_ = -1;
@@ -84,6 +85,7 @@ void VirtualList::reload() {
         nearEndFiredAt_ = -1;
     }
     scroll_ = std::clamp(scroll_, 0.0f, maxScroll());
+    targetScroll_ = std::clamp(targetScroll_, 0.0f, maxScroll());
     lastFirst_ = 0;
     lastLast_ = -1;
     markDirty();
@@ -165,6 +167,7 @@ void VirtualList::layout(TextMetrics& metrics) {
                 animator->cancelTarget(&scroll_);
             }
             scroll_ = std::clamp(scrollTargetFor(focused_), 0.0f, maxScroll());
+            targetScroll_ = scroll_;
         }
     }
     lastFirst_ = 0;
@@ -211,12 +214,20 @@ bool VirtualList::syncVisible(TextMetrics& metrics) {
 
 void VirtualList::scrollTo(float target) {
     target = std::clamp(target, 0.0f, maxScroll());
+    targetScroll_ = target;
+    const float diff = target > scroll_ ? target - scroll_ : scroll_ - target;
+    if (diff < 0.5f) {
+        if (Animator* animator = context().animator) {
+            animator->cancelTarget(&scroll_);
+        }
+        scroll_ = target;
+        return;
+    }
     if (Animator* animator = context().animator) {
         animator->animate(&scroll_, target, theme().scrollMs, Easing::EaseOutCubic, this);
     } else {
         scroll_ = target;
     }
-    markDirty();
 }
 
 View* VirtualList::focusEntry() {
@@ -269,7 +280,21 @@ void HList::visibleRange(int& first, int& last) const {
     last = first + 1 + 2 * perScreen;
 }
 
-float HList::scrollTargetFor(int index) const { return static_cast<float>(index) * (itemSize.width + spacing); }
+float HList::scrollTargetFor(int index) const {
+    const float stride = itemSize.width + spacing;
+    const float left = static_cast<float>(index) * stride;
+    const float right = left + itemSize.width + padding.horizontal();
+    if (frame.width <= 0) {
+        return left;
+    }
+    if (left < targetScroll_) {
+        return left;
+    }
+    if (right > targetScroll_ + frame.width) {
+        return right - frame.width;
+    }
+    return targetScroll_;
+}
 
 float HList::maxScroll() const {
     const int total = count();
@@ -320,13 +345,16 @@ float Grid::scrollTargetFor(int index) const {
     const float stride = itemSize.height + spacing;
     const float top = static_cast<float>(index / columns) * stride;
     const float bottom = top + itemSize.height + padding.vertical();
-    if (top < scroll_) {
+    if (frame.height <= 0) {
         return top;
     }
-    if (bottom > scroll_ + frame.height) {
+    if (top < targetScroll_) {
+        return top;
+    }
+    if (bottom > targetScroll_ + frame.height) {
         return bottom - frame.height;
     }
-    return scroll_;
+    return targetScroll_;
 }
 
 float Grid::maxScroll() const {

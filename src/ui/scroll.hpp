@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <memory>
 
 #include "ui/view.hpp"
@@ -30,7 +31,8 @@ public:
     float scrollOffset() const { return offset_; }
 
     Size measure(Size available, TextMetrics& metrics) override;
-    Point contentOffset() const override { return {0, -offset_}; }
+    Point contentOffset() const override { return {0, -static_cast<float>(std::round(static_cast<double>(offset_)))}; }
+    Point targetContentOffset() const override { return {0, -targetOffset_}; }
     void onDescendantFocused(View* view) override;
 
 protected:
@@ -42,6 +44,7 @@ private:
 
     const View* header_ = nullptr;
     float offset_ = 0;
+    float targetOffset_ = 0;
     float contentHeight_ = 0;
 };
 
