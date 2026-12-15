@@ -123,7 +123,10 @@ int AppSession::utcOffsetMinutes(std::int64_t utc) const {
     return fixedClock ? fixedUtcOffset : platform::utcOffsetMinutes(utc);
 }
 
-bool AppSession::saveSettings() { return !settingsPath_.empty() && app::saveSettings(settingsPath_, settings_); }
+bool AppSession::saveSettings() {
+    copyDownloadSettings();
+    return !settingsPath_.empty() && app::saveSettings(settingsPath_, settings_);
+}
 
 void AppSession::submit(std::function<void()> job) {
     ui::Application* app = ui::Application::current();
@@ -135,6 +138,18 @@ void AppSession::submit(std::function<void()> job) {
 }
 
 core::Result<std::string> AppSession::fetchImage(const std::string& url, const core::CancelToken& token) const {
+    // a download's thumbnail, kept with it: read from the downloads' folder only
+    constexpr char kLocal[] = "file://";
+    if (url.rfind(kLocal, 0) == 0) {
+        const std::string path = url.substr(sizeof(kLocal) - 1);
+        const std::string folder = downloads_->available() ? downloads_->folder() + "/" : std::string();
+        std::string bytes;
+        if (folder.empty() || path.rfind(folder, 0) != 0 || path.find("..") != std::string::npos ||
+            core::readSmallFile(path, kMaxImageBytes, bytes) != core::ReadStatus::Ok) {
+            return core::makeError(core::ErrorKind::NotFound, "no such picture");
+        }
+        return bytes;
+    }
     if (url.rfind("https://", 0) != 0) {
         return core::makeError(core::ErrorKind::BadResponse, "pictures are fetched over https only");
     }
@@ -151,7 +166,47 @@ core::Result<std::string> AppSession::fetchImage(const std::string& url, const c
     return std::move(response.value().body);
 }
 
-AppSession::~AppSession() { stopTransfers(); }
+AppSession::~AppSession() {
+    downloads_->stop();
+    stopTransfers();
+}
+
+void AppSession::copyDownloadSettings() {
+    std::lock_guard<std::mutex> lock(downloadSettingsMutex_);
+    downloadHeight_ = settings_.maxHeight;
+    downloadInvidious_ = settings_.invidious;
+}
+
+void AppSession::setDownloadsFolder(const std::string& folder, std::function<void(const Download&)> finished) {
+    downloads_->stop();
+    copyDownloadSettings();
+    downloads_ = std::make_unique<Downloads>(folder);
+    downloads_->onFinished = std::move(finished);
+    // the space free on the disk that holds the folder (the folder itself once made, its parent before)
+    const std::string parent = folder.substr(0, folder.rfind('/'));
+    downloads_->freeSpace = [folder, parent] {
+        const long long free = core::freeBytes(folder);
+        return free > 0 ? free : core::freeBytes(parent);
+    };
+    PF_LOG_INFO("downloads: %lld MB free", downloads_->freeSpace() / (1024 * 1024));
+    downloads_->fetchImage = [this](const std::string& url, const core::CancelToken& cancel) {
+        return fetchImage(url, cancel);
+    };
+    downloads_->start(
+        [this](const std::string& videoId, const core::CancelToken& cancel) {
+            // the settings and YouTube read on the downloads' thread: the quality and the Invidious address are
+            // copied when a download starts (a change applies to the next one)
+            int height = 1080;
+            std::string invidious;
+            {
+                std::lock_guard<std::mutex> lock(downloadSettingsMutex_);
+                height = downloadHeight_;
+                invidious = downloadInvidious_;
+            }
+            return youtube().streams(videoId, height, invidious, cancel);
+        },
+        http_, synchronous);
+}
 
 core::WorkerPool& AppSession::transfers() {
     if (!transfers_) {

@@ -27,7 +27,9 @@ enum class Icon {
     Queue,
     Captions,
     Settings,
-    Channel
+    Channel,
+    Download,      // an arrow down onto a tray
+    DownloadDone,  // a tick over the tray
 };
 
 // A round 84 px button holding a line icon (24-unit box scaled to 39 px, 3 px stroke). Translucent white fill;

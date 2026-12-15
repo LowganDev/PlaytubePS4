@@ -12,6 +12,8 @@ std::unique_ptr<ui::Screen> makeTab(AppSession& session, Tab tab) {
         return makeSubscriptions(session);
     case Tab::Library:
         return makeLibrary(session);
+    case Tab::Downloads:
+        return makeDownloads(session);
     case Tab::Settings:
         return makeSettings(session);
     }

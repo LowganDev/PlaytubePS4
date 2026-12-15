@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "app/downloads.hpp"
 #include "app/local_library.hpp"
 #include "app/progress.hpp"
 #include "app/settings.hpp"
@@ -141,6 +142,12 @@ public:
         "https://www.gstatic.com/youtube/img/branding/youtubelogo/svg/youtubelogo_dark.svg";
     void applyLogo();
 
+    // The videos kept on the console (the Téléchargements tab): none until setDownloadsFolder.
+    Downloads& downloads() { return *downloads_; }
+    // <data>/downloads; the downloads' thread starts (inline in test mode), each file asked for with the quality
+    // setting; `finished` on that thread when one ends. Once YouTube is started.
+    void setDownloadsFolder(const std::string& folder, std::function<void(const Download&)> finished = {});
+
     // Software update: where the latest release is asked for, and the newer one found (checked at start).
     std::string updateUrl = kLatestReleaseUrl;
     std::optional<Release> update;
@@ -167,6 +174,13 @@ private:
     std::vector<std::string> played_;
     std::unordered_map<std::string, Branding> brandings_;
     std::unordered_map<std::string, std::vector<std::function<void(const Branding&)>>> brandingWaiting_;
+    // what the downloads' thread reads of the settings (copied on the main thread when they are saved)
+    mutable std::mutex downloadSettingsMutex_;
+    int downloadHeight_ = 1080;
+    std::string downloadInvidious_;
+    void copyDownloadSettings();
+    // last: it goes first, its thread stopped before YouTube and the HTTP client it uses
+    std::unique_ptr<Downloads> downloads_ = std::make_unique<Downloads>();
 };
 
 }  // namespace playtube::app

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.0 (2026-12-15)
+
+- Downloads: Download, in the player's row, keeps a video on the console to watch it later, even without a
+  connection (not for live streams and Shorts). The new Downloads tab, just before the settings, shows how far each
+  one got and how fast; Cross plays a finished one, Triangle pauses, resumes or deletes one. A download picks up
+  where it stopped the next time Playtube opens, and stops with a message when the console runs short of space
+  (Playtube always leaves 1 GB free). (requested by @jinzaikoza-maker)
+- Pre-load, a new setting (off by default): Playtube reads the video ahead onto the console's disk, 10 minutes, 30
+  minutes or the whole video, so that a slow connection does not stop it; the part already loaded shows on the
+  progress bar. It takes at most 9 GB, never the disk's last GB, and nothing stays once the video is closed.
+  (requested by @jinzaikoza-maker)
+- The interface runs at 60 frames a second instead of 30. (contributed by @laika02)
+- Quicker navigation: shorter animations, a held direction repeats sooner, and a row of videos moves only when the
+  focus reaches its edge. (contributed by @laika02)
+
 ## 1.4.4 (2026-12-14)
 
 - A faster interface: only the parts of the screen that changed are drawn again. On a PS4, the menus are drawn

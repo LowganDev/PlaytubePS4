@@ -46,6 +46,18 @@ std::string languageName(const std::string& tag) {
 
 std::string onOff(bool on) { return ui::tr(on ? "settings.on" : "settings.off"); }
 
+// Pre-load's choices: off (a few minutes ahead in memory, as before), 10 or 30 minutes, the whole video
+const int kPreloads[] = {0, 10, 30, kPreloadWhole};
+std::string preloadName(int minutes) {
+    if (minutes == 0) {
+        return ui::tr("settings.off");
+    }
+    if (minutes == kPreloadWhole) {
+        return ui::tr("settings.preload.whole");
+    }
+    return ui::tr("settings.preload.minutes", {std::to_string(minutes)});
+}
+
 std::string categoryName(const std::string& id) { return ui::tr("settings.sponsor." + id); }
 
 const int kHeights[] = {360, 480, 720, 1080};
@@ -193,6 +205,8 @@ public:
             session_.saveSettings();
             dislikes_->setValue(onOff(session_.settings().dislikes));
         });
+        preload_ = column->add<ui::ValueRow>(ui::tr("settings.preload"), preloadName(session_.settings().preloadMinutes),
+                                             [this] { choosePreload(); });
         dearrow_ = column->add<ui::ValueRow>(ui::tr("settings.dearrow"), onOff(session_.settings().dearrow), [this] {
             session_.settings().dearrow = !session_.settings().dearrow;
             session_.saveSettings();
@@ -421,6 +435,23 @@ private:
         return address.empty() ? ui::tr("settings.invidious.none") : address;
     }
 
+    void choosePreload() {
+        std::vector<std::string> names;
+        int selected = 0;
+        for (int i = 0; i < 4; ++i) {
+            names.push_back(preloadName(kPreloads[i]));
+            if (session_.settings().preloadMinutes == kPreloads[i]) {
+                selected = i;
+            }
+        }
+        ui::Application::current()->showModal(
+            ui::makeChoiceDialog(ui::tr("settings.preload"), names, selected, [this](int index) {
+                session_.settings().preloadMinutes = kPreloads[index];
+                session_.saveSettings();
+                preload_->setValue(preloadName(kPreloads[index]));
+            }));
+    }
+
     void chooseQuality() {
         std::vector<std::string> names;
         int selected = 0;
@@ -535,6 +566,7 @@ private:
     ui::ValueRow* dislikes_ = nullptr;
     ui::ValueRow* watchHistory_ = nullptr;
     ui::ValueRow* dearrow_ = nullptr;
+    ui::ValueRow* preload_ = nullptr;
     ui::ValueRow* shorts_ = nullptr;
     ui::ValueRow* logo_ = nullptr;
     ui::ValueRow* size_ = nullptr;

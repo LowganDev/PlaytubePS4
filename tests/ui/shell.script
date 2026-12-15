@@ -1,4 +1,5 @@
-# The Playtube shell against the fake YouTube: home rows, a search with results, the other tabs, the settings,
+# The Playtube shell against the fake YouTube: home rows, a search with results, the other tabs (Téléchargements
+# empty), the settings,
 # the licences and the copyright notices
 wait 20
 screenshot home
@@ -44,12 +45,17 @@ press Up
 press Right
 press Confirm
 wait 10
+screenshot downloads
+press Right
+press Confirm
+wait 10
 screenshot settings
 press Confirm
 wait 10
 screenshot settings_accent
 press Back
 wait 5
+press Down
 press Down
 press Down
 press Down

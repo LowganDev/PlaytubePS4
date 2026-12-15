@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <strings.h>
 
 #include "core/log.hpp"
@@ -22,11 +24,20 @@ struct Engine::Impl {
     std::function<void()> wake;
     std::vector<EngineEvent> pending;
     bool loaded = false;      // a file is loaded and no picture was shown yet
+    bool diskCache = false;   // what is read ahead is kept on the disk (EngineOptions::cacheDir)
     bool shownFirst = false;  // FirstFrame sent for the current file
     std::string error;
     double renderMs = 0;
     std::vector<std::uint8_t> aligned;  // the picture drawn on 64-byte rows, when the frame's are not
     Repeats repeats;                    // mpv's messages already in the log
+    // the files read by ranges: "ptrange://0" is ranged[0]… (set at each load, read when mpv opens them)
+    struct Ranged {
+        std::string url;
+        std::int64_t size = 0;
+    };
+    std::shared_ptr<const RangeReader> readRange;
+    std::mutex rangedMutex;
+    std::vector<Ranged> ranged;
 
     ~Impl() {
         if (render != nullptr) {
@@ -44,6 +55,24 @@ struct Engine::Impl {
     std::int64_t integer(const char* name) const {
         std::int64_t value = 0;
         return mpv_get_property(mpv, name, MPV_FORMAT_INT64, &value) >= 0 ? value : 0;
+    }
+    // the demuxer read the file to its end ("eof-cached" of mpv's cache state)
+    bool loadedToEnd() const {
+        mpv_node state;
+        if (mpv_get_property(mpv, "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) {
+            return false;
+        }
+        bool end = false;
+        if (state.format == MPV_FORMAT_NODE_MAP) {
+            for (int i = 0; i < state.u.list->num; ++i) {
+                if (std::strcmp(state.u.list->keys[i], "eof-cached") == 0 &&
+                    state.u.list->values[i].format == MPV_FORMAT_FLAG) {
+                    end = state.u.list->values[i].u.flag != 0;
+                }
+            }
+        }
+        mpv_free_node_contents(&state);
+        return end;
     }
     bool flag(const char* name) const {
         int value = 0;
@@ -74,6 +103,94 @@ void setOption(mpv_handle* mpv, const char* name, const std::string& value) {
     } else if (rc < 0) {
         PF_LOG_WARN("mpv: option %s refused: %s", name, mpv_error_string(rc));
     }
+}
+
+}  // namespace
+
+namespace {
+
+constexpr char kRangeScheme[] = "ptrange";
+constexpr std::int64_t kFirstRange = 128 * 1024;  // the file's index and its first pictures: soon there
+constexpr std::int64_t kMinRange = 64 * 1024;
+constexpr std::int64_t kMaxRange = 8 * 1024 * 1024;
+constexpr double kRangeSeconds = 2;  // a range is what the connection brings in about that long
+
+// One file read a range at a time (a read waits for its whole range). The range's size follows the connection:
+// what the last one's speed brings in two seconds, so that a weak connection starts soon and a fast one is not
+// slowed down by small requests. A range that fails is asked once more, half as long.
+struct RangeStream {
+    std::shared_ptr<const RangeReader> read;
+    std::string url;
+    std::int64_t size = 0;
+    std::int64_t position = 0;
+    std::int64_t bufferStart = 0;
+    std::string buffer;
+    std::int64_t range = kFirstRange;
+    core::CancelToken cancel;
+
+    bool fill() {
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            const std::int64_t last = std::min(size, position + range) - 1;
+            const auto started = std::chrono::steady_clock::now();
+            buffer.clear();
+            if ((*read)(url, position, last, buffer, cancel) && !buffer.empty()) {
+                bufferStart = position;
+                const double took =
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+                const double speed = static_cast<double>(buffer.size()) / std::max(took, 0.05);
+                // at most twice the last one: a first range that came at once says little of the speed
+                range = std::max(kMinRange, std::min({kMaxRange, range * 2,
+                                                      static_cast<std::int64_t>(speed * kRangeSeconds)}));
+                return true;
+            }
+            buffer.clear();
+            if (cancel.cancelled()) {
+                break;
+            }
+            range = std::max(kMinRange, range / 2);
+        }
+        return false;
+    }
+
+    static std::int64_t readFn(void* cookie, char* out, std::uint64_t wanted) {
+        auto* self = static_cast<RangeStream*>(cookie);
+        const std::int64_t inBuffer = self->position - self->bufferStart;
+        if (inBuffer < 0 || inBuffer >= static_cast<std::int64_t>(self->buffer.size())) {
+            if (self->position >= self->size) {
+                return 0;
+            }
+            if (!self->fill()) {
+                return -1;
+            }
+        }
+        const std::size_t offset = static_cast<std::size_t>(self->position - self->bufferStart);
+        const std::size_t count = std::min<std::size_t>(wanted, self->buffer.size() - offset);
+        std::memcpy(out, self->buffer.data() + offset, count);
+        self->position += static_cast<std::int64_t>(count);
+        return static_cast<std::int64_t>(count);
+    }
+    static std::int64_t seekFn(void* cookie, std::int64_t offset) {
+        auto* self = static_cast<RangeStream*>(cookie);
+        if (offset < 0 || offset > self->size) {
+            return MPV_ERROR_GENERIC;
+        }
+        self->position = offset;  // what is in the buffer is kept: a short seek stays inside it
+        return offset;
+    }
+    static std::int64_t sizeFn(void* cookie) { return static_cast<RangeStream*>(cookie)->size; }
+    static void closeFn(void* cookie) { delete static_cast<RangeStream*>(cookie); }
+    static void cancelFn(void* cookie) { static_cast<RangeStream*>(cookie)->cancel.cancel(); }
+};
+
+// the size in a YouTube file's address ("&clen="), 0 when it does not tell
+std::int64_t sizeInAddress(const std::string& url) {
+    for (const char* key : {"&clen=", "?clen="}) {
+        const std::size_t at = url.find(key);
+        if (at != std::string::npos) {
+            return std::atoll(url.c_str() + at + 6);
+        }
+    }
+    return 0;
 }
 
 }  // namespace
@@ -118,6 +235,18 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions& options, std::functi
     setOption(mpv, "cache", "yes");
     setOption(mpv, "demuxer-max-bytes", "64MiB");
     setOption(mpv, "demuxer-readahead-secs", "20");
+    if (!options.cacheDir.empty()) {
+        // what is read goes to a file and only its index stays in memory (some 300 bytes a packet: the 64 MiB
+        // above index hours of video)
+        impl->diskCache = true;
+        setOption(mpv, "cache-on-disk", "yes");
+        if (mpv_set_option_string(mpv, "cache-dir", options.cacheDir.c_str()) < 0) {
+            setOption(mpv, "demuxer-cache-dir", options.cacheDir);  // its name since mpv 0.38
+        }
+        if (options.cacheSeconds > 0) {
+            setOption(mpv, "cache-secs", std::to_string(static_cast<long long>(options.cacheSeconds)));
+        }
+    }
     // the picture is converted at its own size: swscale's fast paths (SIMD) instead of its accurate C path,
     // which cost 110 ms per 1080p picture on the PS4 (3 ms with these)
     setOption(mpv, "sws-fast", "yes");
@@ -178,6 +307,35 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions& options, std::functi
         PF_LOG_ERROR("mpv: initialisation failed: %s", mpv_error_string(rc));
         return nullptr;
     }
+    if (options.readRange) {
+        impl->readRange = std::make_shared<const RangeReader>(options.readRange);
+        const auto open = [](void* data, char* uri, mpv_stream_cb_info* info) -> int {
+            auto* self = static_cast<Impl*>(data);
+            const char* number = std::strstr(uri, "://");
+            const std::size_t index = number != nullptr ? static_cast<std::size_t>(std::atoi(number + 3)) : 0;
+            auto stream = std::make_unique<RangeStream>();
+            {
+                const std::lock_guard<std::mutex> lock(self->rangedMutex);
+                if (number == nullptr || index >= self->ranged.size()) {
+                    return MPV_ERROR_LOADING_FAILED;
+                }
+                stream->url = self->ranged[index].url;
+                stream->size = self->ranged[index].size;
+            }
+            stream->read = self->readRange;
+            info->cookie = stream.release();
+            info->read_fn = RangeStream::readFn;
+            info->seek_fn = RangeStream::seekFn;
+            info->size_fn = RangeStream::sizeFn;
+            info->close_fn = RangeStream::closeFn;
+            info->cancel_fn = RangeStream::cancelFn;
+            return 0;
+        };
+        if (mpv_stream_cb_add_ro(mpv, kRangeScheme, impl.get(), open) < 0) {
+            PF_LOG_WARN("mpv: the range reader was refused");
+            impl->readRange.reset();
+        }
+    }
     mpv_render_param params[] = {{MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_SW)},
                                  {MPV_RENDER_PARAM_INVALID, nullptr}};
     if (mpv_render_context_create(&impl->render, mpv, params) < 0) {
@@ -202,7 +360,21 @@ void Engine::load(const std::string& url, double startSeconds, const std::string
     open(url, startSeconds, audioUrl, false);
 }
 
-void Engine::open(const std::string& url, double startSeconds, const std::string& audioUrl, bool playlist) {
+void Engine::open(const std::string& givenUrl, double startSeconds, const std::string& givenAudio, bool playlist) {
+    // by ranges when the reader is there and the address tells the file's size; else the address as it is
+    std::string url = givenUrl;
+    std::string audioUrl = givenAudio;
+    if (impl_->readRange && !playlist) {
+        const std::lock_guard<std::mutex> lock(impl_->rangedMutex);
+        impl_->ranged.clear();
+        for (std::string* address : {&url, &audioUrl}) {
+            const std::int64_t size = sizeInAddress(*address);
+            if (!address->empty() && size > 0) {
+                impl_->ranged.push_back({*address, size});
+                *address = std::string(kRangeScheme) + "://" + std::to_string(impl_->ranged.size() - 1);
+            }
+        }
+    }
     // a file opens no other file, except a playlist its segments (hardening, see hardeningOptions)
     mpv_set_property_string(impl_->mpv, "access-references", playlist ? "yes" : "no");
     // "start" and the audio before loadfile: the loadfile argument list changed between mpv versions
@@ -271,6 +443,8 @@ Engine::State Engine::state() const {
     s.duration = impl_->number("duration");
     s.paused = impl_->flag("pause");
     s.buffering = impl_->flag("paused-for-cache");
+    s.loadedUntil = impl_->number("demuxer-cache-time");
+    s.loadedToEnd = impl_->diskCache && impl_->loadedToEnd();
     s.subtitleTrack = static_cast<int>(impl_->integer("sid"));
     s.tracks = static_cast<int>(impl_->integer("track-list/count"));
     s.speed = impl_->number("speed");

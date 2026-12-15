@@ -10,6 +10,8 @@
 namespace playtube::app {
 
 // The user's choices, kept in settings.json in the data folder.
+constexpr int kPreloadWhole = -1;
+
 struct Settings {
     std::string accent = "white";  // id in ui::accentPalette()
     std::string language;                // UI language tag, "" = the console's
@@ -27,6 +29,9 @@ struct Settings {
     std::string subtitleSize = "normal";  // "small", "normal", "large" or "larger"
     bool subtitleBackground = false;      // a dark box behind the subtitles
     bool dislikes = true;                 // Return YouTube Dislike's counts in the player (it gets the video's id)
+    // Pre-load: how far ahead the player reads, kept on the disk (minutes; 0: off, as before, a few minutes in
+    // memory; kPreloadWhole: the whole video)
+    int preloadMinutes = 0;
     bool dearrow = false;                 // DeArrow's titles and thumbnails on cards (it gets each video's id)
     bool shorts = true;                   // Shorts on the home, channels, feeds and suggestions (search keeps them)
     bool crashReports = true;             // after a crash, offer to report it (a QR code to a GitHub issue)

@@ -12,6 +12,9 @@ enum class ReadStatus { Ok, Missing, Failed };
 // Reads a regular file of at most `maxBytes` (Failed when larger, unreadable or not a regular file).
 ReadStatus readSmallFile(const std::string& path, std::size_t maxBytes, std::string& out);
 
+// The space free for the app on the disk that holds `folder`, in bytes; 0 when the system does not say.
+long long freeBytes(const std::string& folder);
+
 // Replaces `path` with `text` through `path`.tmp, fsync and rename: readers see the old or the new file, never a
 // part. The file is private (0600).
 bool writeFileAtomic(const std::string& path, std::string_view text);

@@ -364,6 +364,16 @@ int run(const Options& options) {
             });
         }
         ui::Application application(ui::Application::Services{pool, mainQueue, metrics, &images});
+        // the downloads go on from where they were (the thread waits for the app's first frames to matter little)
+        if (const auto downloadsFolder = core::dataPath("downloads")) {
+            session.setDownloadsFolder(*downloadsFolder, [&mainQueue](const Download& d) {
+                mainQueue.post([d] {  // translated on the main thread, as every text
+                    if (ui::Application* app = ui::Application::current()) {
+                        app->toast(downloadEndedText(d));
+                    }
+                });
+            });
+        }
         application.setTransitions(!testMode);  // screenshots of script tests show screens at rest
         session.completeAccount();               // on the worker pool, now that it exists
         // a plain background: the frame is cleared to the theme's (no halo picture since 1.0)
@@ -550,6 +560,7 @@ int run(const Options& options) {
             }
         }
         PF_LOG_INFO("exiting after %d frames", frame);
+        session.downloads().stop();  // its part files stay: it goes on at the next start
         // the screens' last network jobs go out before the pool stops
         application.closeScreens();
         if (!pool.finish(std::chrono::seconds(2))) {

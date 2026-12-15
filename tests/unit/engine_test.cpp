@@ -22,8 +22,7 @@ const std::string kSubtitle = std::string(PLAYTUBE_TEST_FIXTURES) + "/media/one.
 // The main loop of a test: waits for the engine's wake-ups, renders, collects events.
 class Pump {
 public:
-    explicit Pump(bool loop = false) {
-        player::EngineOptions options;
+    explicit Pump(bool loop = false, player::EngineOptions options = {}) {
         options.audioOutput = "null";
         options.loop = loop;
         engine = player::Engine::create(options, [this] {
@@ -316,4 +315,155 @@ TEST_CASE("a picture whose rows are not on 64 bytes (270 px wide) is drawn and p
         drift += std::abs(int(row[0]) - int(above[0])) > 40 ? 1 : 0;
     }
     CHECK(drift < 20);
+}
+
+#include <atomic>
+#include <cstdio>
+#include <dirent.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <fstream>
+#include <sstream>
+
+namespace {
+
+std::string fileBytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream all;
+    all << in.rdbuf();
+    return all.str();
+}
+
+int entriesIn(const std::string& folder) {
+    int count = 0;
+    if (DIR* dir = opendir(folder.c_str())) {
+        while (const dirent* entry = readdir(dir)) {
+            count += entry->d_name[0] != '.' ? 1 : 0;
+        }
+        closedir(dir);
+    }
+    return count;
+}
+
+}  // namespace
+
+// mpv's disk cache never frees the folder's name (demux/cache.c gives it no owner): about a hundred bytes for each
+// file opened that way, which LeakSanitizer reports inside libmpv. Not run under the sanitizers for that reason.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define PLAYTUBE_SKIP_DISK_CACHE_TEST 1
+#endif
+#endif
+#ifndef PLAYTUBE_SKIP_DISK_CACHE_TEST
+#define PLAYTUBE_SKIP_DISK_CACHE_TEST 0
+#endif
+
+TEST_CASE("the whole file is read ahead to the disk: loaded to its end while paused, nothing left in the folder" *
+          doctest::skip(PLAYTUBE_SKIP_DISK_CACHE_TEST != 0)) {
+    char name[] = "/tmp/playtube-engine-cache-XXXXXX";
+    REQUIRE(mkdtemp(name) != nullptr);
+    const std::string folder = name;
+    player::EngineOptions options;
+    options.cacheDir = folder;
+    options.cacheSeconds = 3600;
+    {
+        Pump pump(false, options);
+        REQUIRE(pump.engine != nullptr);
+        pump.engine->setPaused(true);
+        pump.engine->load(kClip, 0);
+        CHECK(pump.until(5000, [&] { return pump.engine->state().loadedToEnd; }));
+        const player::Engine::State state = pump.engine->state();
+        CHECK(state.duration > 0);
+        CHECK(state.position < 1);  // paused at the start, and the end is already there
+        CHECK(entriesIn(folder) == 0);  // mpv's files are removed as soon as they are made
+    }
+    CHECK(rmdir(folder.c_str()) == 0);  // empty
+    // without the folder the engine does not say "loaded" (it would have to ask mpv at every frame)
+    Pump plain;
+    plain.engine->setPaused(true);
+    plain.engine->load(kClip, 0);
+    CHECK(plain.until(5000, [&] { return plain.saw(player::EngineEvent::FileLoaded); }));
+    CHECK_FALSE(plain.engine->state().loadedToEnd);
+}
+
+TEST_CASE("a file whose address tells its size is read by bounded ranges; a refused range is an error") {
+    const std::string bytes = fileBytes(kClip);
+    REQUIRE(bytes.size() > 1000);
+    const std::string address = "https://files.invalid/clip?itag=18&clen=" + std::to_string(bytes.size()) + "&dur=4";
+    std::mutex mutex;
+    std::vector<std::pair<std::int64_t, std::int64_t>> asked;
+    std::atomic<bool> refuse{false};
+    player::EngineOptions options;
+    options.readRange = [&](const std::string& url, std::int64_t first, std::int64_t last, std::string& out,
+                            const core::CancelToken&) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        asked.emplace_back(first, last);
+        if (refuse || url != address || first < 0 || last >= static_cast<std::int64_t>(bytes.size()) || last < first) {
+            return false;
+        }
+        out = bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(last - first + 1));
+        return true;
+    };
+    {
+        Pump pump(false, options);
+        REQUIRE(pump.engine != nullptr);
+        pump.engine->load(address, 0);
+        CHECK(pump.until(5000, [&] { return pump.frame.serial > 0; }));
+        CHECK(pump.frame.width > 0);
+        pump.engine->seekTo(2.0);
+        CHECK(pump.until(5000, [&] { return pump.saw(player::EngineEvent::Seeked); }));
+        CHECK(pump.until(8000, [&] { return pump.saw(player::EngineEvent::EndOfFile); }));
+        const std::lock_guard<std::mutex> lock(mutex);
+        REQUIRE_FALSE(asked.empty());
+        for (const auto& range : asked) {  // every request bounded, inside the file
+            CHECK(range.first >= 0);
+            CHECK(range.second >= range.first);
+            CHECK(range.second < static_cast<std::int64_t>(bytes.size()));
+            CHECK(range.second - range.first < 8 * 1024 * 1024);
+        }
+    }
+    // an address without a size is opened as before (here: no such host, so an error, and the reader is not asked)
+    {
+        std::size_t before = 0;
+        {
+            const std::lock_guard<std::mutex> lock(mutex);
+            before = asked.size();
+        }
+        Pump pump(false, options);
+        pump.engine->load("/no/such/file.mp4", 0);
+        CHECK(pump.until(5000, [&] { return pump.saw(player::EngineEvent::Error); }));
+        const std::lock_guard<std::mutex> lock(mutex);
+        CHECK(asked.size() == before);
+    }
+    refuse = true;
+    Pump refused(false, options);
+    refused.engine->load(address, 0);
+    CHECK(refused.until(5000, [&] { return refused.saw(player::EngineEvent::Error); }));
+}
+
+TEST_CASE("a range that fails once is asked again, half as long, and the file plays") {
+    const std::string bytes = fileBytes(kClip);
+    const std::string address = "https://files.invalid/clip?itag=18&clen=" + std::to_string(bytes.size()) + "&dur=4";
+    std::mutex mutex;
+    std::vector<std::pair<std::int64_t, std::int64_t>> asked;
+    player::EngineOptions options;
+    options.readRange = [&](const std::string&, std::int64_t first, std::int64_t last, std::string& out,
+                            const core::CancelToken&) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        asked.emplace_back(first, last);
+        if (asked.size() == 1) {
+            return false;  // the first request of all is lost
+        }
+        out = bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(last - first + 1));
+        return true;
+    };
+    Pump pump(false, options);
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(address, 0);
+    CHECK(pump.until(5000, [&] { return pump.frame.serial > 0; }));
+    CHECK_FALSE(pump.saw(player::EngineEvent::Error));
+    const std::lock_guard<std::mutex> lock(mutex);
+    REQUIRE(asked.size() >= 2);
+    CHECK(asked[1].first == asked[0].first);
+    CHECK(asked[1].second - asked[1].first < asked[0].second - asked[0].first);  // shorter the second time
 }

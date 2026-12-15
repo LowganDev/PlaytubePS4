@@ -1,3 +1,4 @@
+#include <cstring>
 #include <nanovg.h>
 
 #include <algorithm>
@@ -25,6 +26,9 @@
 #include "app/shell/description_panel.hpp"
 #include "app/shell/screen.hpp"
 #include "app/shell/screens.hpp"
+#include "net/http.hpp"
+#include "core/file_io.hpp"
+#include "core/data_dir.hpp"
 #include "core/log.hpp"
 #include "core/utf.hpp"
 #include "platform/platform.hpp"
@@ -88,16 +92,21 @@ const ui::Color kAvatarColor{0x5B, 0x61, 0x70, 0xFF};
 class SegmentBar : public ui::View {
 public:
     SegmentBar() { height = ui::SizeSpec::fixed(kProgressHeight); }
-    void set(double position, double duration, const std::vector<youtube::Segment>& segments) {
+    // `loadedUntil`: the video is read up to there (0: not shown)
+    void set(double position, double duration, const std::vector<youtube::Segment>& segments, double loadedUntil = 0) {
         // The position moves at every frame, the bar's head a pixel every second or so: drawn again only when the
         // head moves (a redraw is the whole bar with its shade, 21 ms on the console while a video decodes).
         const int pixel = progressPixel(position, duration, frame.width);
-        const bool same = duration == duration_ && segments.size() == segments_.size();
+        // the loaded part by steps of 8 px: it grows all the time, and a redraw is the whole bar
+        const int loadedPixel = loadedUntil > 0 ? progressPixel(loadedUntil, duration, frame.width) / 8 * 8 : 0;
+        const bool same = duration == duration_ && segments.size() == segments_.size() && loadedPixel == loadedPixel_;
         position_ = position;
+        loadedUntil_ = loadedUntil;
         if (same && pixel == pixel_ && pixel >= 0) {
             return;
         }
         pixel_ = pixel;
+        loadedPixel_ = loadedPixel;
         duration_ = duration;
         segments_ = segments;
         markDirty();
@@ -126,6 +135,12 @@ public:
             nvgFill(vg);
         }
         const float played = at(position_);
+        if (loadedPixel_ > static_cast<int>(played)) {  // what is loaded ahead of the position: a lighter track
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, played, top, static_cast<float>(loadedPixel_) - played, kTrack, kTrack / 2);
+            nvgFillColor(vg, nvgRGBA(0xFF, 0xFF, 0xFF, 0x73));  // 45 % over the track's 28 %
+            nvgFill(vg);
+        }
         nvgBeginPath(vg);
         nvgRoundedRect(vg, 0, top, played, kTrack, kTrack / 2);
         nvgFillColor(vg, ui::nvgColor(kPlayedColor));
@@ -150,6 +165,8 @@ private:
     double position_ = -1;
     double duration_ = 0;
     int pixel_ = -1;  // where the head was drawn
+    double loadedUntil_ = 0;
+    int loadedPixel_ = 0;  // where the loaded part ends
     std::vector<youtube::Segment> segments_;
     std::vector<double> chapters_;
 };
@@ -245,6 +262,47 @@ player::EngineOptions engineOptions(const AppSession& session, const std::string
     options.subtitleScale = subtitleScale(session.settings().subtitleSize);
     options.subtitleBackground = session.settings().subtitleBackground;
     return options;
+}
+
+// How far ahead the whole video may be read to the disk: what 9 GiB hold at its bitrate (the address tells the
+// file's size and length: clen, dur), four hours when it does not say.
+// How many seconds of a video `budget` bytes hold at its bitrate (the address tells the file's size and length:
+// clen, dur); `fallback` when it does not say.
+double secondsIn(const std::string& url, double budget, double fallback) {
+    const auto value = [&url](const char* key) {
+        const std::size_t at = url.find(key);
+        return at == std::string::npos ? 0.0 : std::atof(url.c_str() + at + std::strlen(key));
+    };
+    const double bytes = value("&clen=");
+    const double seconds = value("&dur=");
+    if (bytes <= 0 || seconds <= 0) {
+        return fallback;
+    }
+    return budget / (bytes / seconds);
+}
+
+// A YouTube file read a bounded range at a time (player::EngineOptions::readRange), as the client that got its
+// address: the range asked for must be the one answered.
+player::RangeReader rangeReader(const net::HttpClient& http, const std::string& userAgent) {
+    return [&http, userAgent](const std::string& url, std::int64_t first, std::int64_t last, std::string& out,
+                              const core::CancelToken& cancel) {
+        net::HttpRequest request;
+        request.url = url;
+        request.headers = {{"User-Agent", userAgent},
+                           {"Range", "bytes=" + std::to_string(first) + "-" + std::to_string(last)}};
+        request.maxBodyBytes = static_cast<std::size_t>(last - first + 1);
+        auto reply = http.send(request, {}, cancel);
+        if (!reply.ok() || reply.value().status != 206 ||
+            reply.value().body.size() != static_cast<std::size_t>(last - first + 1)) {
+            if (!cancel.cancelled()) {
+                PF_LOG_WARN("player: a range was refused: %s", reply.ok() ? std::to_string(reply.value().status).c_str()
+                                                                         : reply.error().message.c_str());
+            }
+            return false;
+        }
+        out = std::move(reply.value().body);
+        return true;
+    };
 }
 
 // when a video ends if it plays on from `position` at `speed` (the clock's seconds)
@@ -487,6 +545,11 @@ private:
         if (const int chapter = chapterAt(position); chapter >= 0) {  // the part it is in
             rest += " \xC2\xB7 " + core::withoutEmoji(chapters_[static_cast<std::size_t>(chapter)].title);
         }
+        if (preloadWhole_ && state.duration > 0) {  // how much of the video is on the console
+            const int percent = static_cast<int>(std::min(100.0, std::max(0.0, state.loadedUntil / state.duration * 100)));
+            rest += " \xC2\xB7 " + (state.loadedToEnd ? ui::tr("player.loaded")
+                                                     : ui::tr("player.loading", {std::to_string(percent)}));
+        }
         if (at != position_->text()) {
             position_->setText(at);
         }
@@ -503,7 +566,8 @@ private:
                                             : ui::tr("player.ends_at", {clock24(end, session_.utcOffsetMinutes(end))}));
         }
         preview_->update(seek_.pending(), position, state.duration, lastDirection_, clockText(position));
-        progress_->set(position, state.duration, segments_);
+        progress_->set(position, state.duration, segments_,
+                       preload_ ? (state.loadedToEnd ? state.duration : state.loadedUntil) : 0);
     }
 
     // ---- the icon row, always part of the bar. Left: Pause/Lecture, Depuis le début, J'aime, Je n'aime pas, Chat en
@@ -536,6 +600,7 @@ private:
         descriptionIcon_ =
             icon(left, ui::Icon::Description, ui::tr("player.description"), [this] { openDescription(); });
         saveIcon_ = icon(left, ui::Icon::Save, ui::tr("player.save"), [this] { save(); });
+        downloadIcon_ = icon(left, ui::Icon::Download, ui::tr("player.download"), [this] { download(); });
         subscribeIcon_ = icon(left, ui::Icon::Bell, ui::tr("channel.subscribe"), [this] { toggleSubscription(); });
         queueIcon_ = icon(left, ui::Icon::Queue, "", [this] { showQueue(); });
         channelIcon_ = icon(left, ui::Icon::Channel, ui::tr("video.channel"), [this] { openChannelHere(); });
@@ -554,6 +619,9 @@ private:
         dislikeIcon_->visible = signedIn;
         chatIcon_->visible = streams_.live && !liveChat_.empty();
         saveIcon_->visible = signedIn;
+        // a video of its own (not a live, a Short or a stream YouTube gives only in pieces)
+        downloadIcon_->visible = session_.downloads().available() && !shorts_ && !streams_.live && streams_.hls.empty();
+        refreshDownload();
         subscribeIcon_->visible = channel;  // signed out: the channel is followed on the console
         const std::size_t queued = session_.watchQueue().size();
         queueIcon_->visible = queued > 0;
@@ -914,6 +982,65 @@ private:
     }
 
     // "Enregistrer": "À regarder plus tard" and the account's playlists; the chosen one gets the video
+    // ---- downloads: the video kept on the console (the Téléchargements tab)
+
+    // the icon and its name, as the download is
+    void refreshDownload() {
+        downloadGeneration_ = session_.downloads().generation();
+        const auto d = session_.downloads().find(videoId_);
+        ui::Icon shape = ui::Icon::Download;
+        std::string label = ui::tr("player.download");
+        if (d) {
+            switch (d->state) {
+            case DownloadState::Queued:
+            case DownloadState::Downloading:
+                label = ui::tr("player.download.progress", {std::to_string(d->percent())});
+                break;
+            case DownloadState::Paused:
+                label = ui::tr("player.download.paused");
+                break;
+            case DownloadState::Failed:
+                label = ui::tr("player.download.failed");
+                break;
+            case DownloadState::Done:
+                shape = ui::Icon::DownloadDone;
+                label = ui::tr("player.download.done");
+                break;
+            }
+        }
+        if (shape != downloadIcon_->icon()) {
+            downloadIcon_->setIcon(shape);
+        }
+        if (label != downloadIcon_->label()) {
+            downloadIcon_->setLabel(label);
+        }
+    }
+
+    // Télécharger: the video waits in the downloads (it goes on there when it was paused or failed)
+    void download() {
+        Downloads& downloads = session_.downloads();
+        if (const auto d = downloads.find(videoId_)) {
+            if (d->state == DownloadState::Paused || d->state == DownloadState::Failed) {
+                downloads.resume(videoId_);
+                toast(ui::tr("downloads.resumed"));
+            } else {
+                toast(ui::tr(d->state == DownloadState::Done ? "downloads.already_done" : "downloads.already"));
+            }
+            refreshDownload();
+            return;
+        }
+        Download details;
+        details.videoId = videoId_;
+        details.title = !streams_.title.empty() ? streams_.title : title_->text();
+        details.channelName = channelName_;
+        details.channelId = channelId();
+        details.durationSeconds = streams_.durationSeconds > 0 ? streams_.durationSeconds
+                                                               : static_cast<int>(lastDuration_);
+        details.durationText = details.durationSeconds > 0 ? clockText(details.durationSeconds) : std::string();
+        toast(ui::tr(downloads.add(details) ? "downloads.added" : "downloads.not_added"));
+        refreshDownload();
+    }
+
     void save() {
         AppSession* shared = &session_;
         const std::string id = videoId_;
@@ -1444,15 +1571,34 @@ private:
         const int height = maxHeight_;
         const std::string invidious = session_.settings().invidious;
         const core::CancelToken cancel = token_;
-        run<core::Result<youtube::Streams>>(
-            [shared, id, height, invidious, cancel] {
-                return shared->youtube().streams(id, height, invidious, cancel);
-            },
-            [this, at, generation](core::Result<youtube::Streams> streams) {
-                if (generation == startGeneration_) {  // a later start (another quality) supersedes this one
-                    onStreams(std::move(streams), at);
+        if (const auto files = session_.downloads().files(videoId_)) {
+            // downloaded: its files on the console, nothing asked of YouTube to play it (the page, the comments and
+            // SponsorBlock still are, when there is a connection)
+            const auto d = session_.downloads().find(videoId_);
+            youtube::Streams local;
+            local.video = files->video;
+            local.audio = files->audio;
+            local.client = "download";
+            local.title = d ? d->title : std::string();
+            local.channelId = d ? d->channelId : std::string();
+            local.height = d ? d->height : 0;
+            local.durationSeconds = d ? d->durationSeconds : 0;
+            later([this, at, generation, local] {
+                if (generation == startGeneration_) {
+                    onStreams(core::Result<youtube::Streams>(local), at);
                 }
             });
+        } else {
+            run<core::Result<youtube::Streams>>(
+                [shared, id, height, invidious, cancel] {
+                    return shared->youtube().streams(id, height, invidious, cancel);
+                },
+                [this, at, generation](core::Result<youtube::Streams> streams) {
+                    if (generation == startGeneration_) {  // a later start (another quality) supersedes this one
+                        onStreams(std::move(streams), at);
+                    }
+                });
+        }
         if (!extrasLoaded_) {
             extrasLoaded_ = true;
             const bool sponsorBlock = session_.settings().sponsorBlock;
@@ -1529,7 +1675,33 @@ private:
         engine_.reset();
         player::EngineOptions options = engineOptions(session_, streams_.userAgent);
         options.loop = shorts_;  // a Short starts again at its end, as on YouTube
+        // Pre-load (the setting): a file of its own from YouTube (not a live, a Short, a playlist or a download),
+        // read that far ahead into the disk
+        const int preloadMinutes = session_.settings().preloadMinutes;
+        preload_ = preloadMinutes != 0 && !shorts_ && !streams_.live && streams_.hls.empty() &&
+                   streams_.client != "download";
+        preloadWhole_ = preload_ && preloadMinutes == kPreloadWhole;
+        loadedTold_ = false;
+        if (preload_) {
+            // at most 9 GiB on the disk, and never into the space the console keeps free (kSpareBytes): with less
+            // room than a minute of the video, it reads ahead in memory as without Pre-load
+            const long long free = core::freeBytes(core::dataRoot());
+            const double budget = std::min(9.0 * 1024 * 1024 * 1024,
+                                           free > 0 ? static_cast<double>(free - kSpareBytes) : 9.0 * 1024 * 1024 * 1024);
+            const double room = secondsIn(streams_.video, budget, 4 * 3600);
+            const auto folder = core::dataPath("stream-cache");
+            if (folder && room >= 60) {
+                options.cacheDir = *folder;
+                options.cacheSeconds = std::min(room, preloadWhole_ ? 1e9 : preloadMinutes * 60.0);
+                options.readRange = rangeReader(session_.http(), streams_.userAgent);
+                PF_LOG_INFO("player: pre-load %.0f s (%lld MB free)", options.cacheSeconds, free / (1024 * 1024));
+            } else {
+                PF_LOG_INFO("player: pre-load off: %lld MB free", free / (1024 * 1024));
+                preload_ = preloadWhole_ = false;
+            }
+        }
         engine_ = player::Engine::create(options, [] {});
+        loadStartedMs_ = now();
         if (!engine_) {
             showError(core::makeError(core::ErrorKind::BadResponse, "the player could not start"));
             return;
@@ -1728,7 +1900,16 @@ private:
                 recordProgress(true);
             }
         }
+        if (preloadWhole_ && state.loadedToEnd && !loadedTold_ && frameShown_) {  // said once: it can be watched whole
+            loadedTold_ = true;
+            PF_LOG_INFO("player: %s: loaded whole after %lld s", videoId_.c_str(),
+                        static_cast<long long>((t - loadStartedMs_) / 1000));
+            toast(ui::tr("player.loaded.toast"));
+        }
         refreshPause(state.paused);
+        if (downloadIcon_->visible && session_.downloads().generation() != downloadGeneration_) {
+            refreshDownload();  // its name follows the download's progress
+        }
         if (session_.watchQueue().size() != queuedShown_) {  // a suggestion was queued (△): the Queue icon follows
             queuedShown_ = session_.watchQueue().size();
             refreshRow();
@@ -1986,6 +2167,8 @@ private:
     ui::IconButton* commentsIcon_ = nullptr;
     ui::IconButton* descriptionIcon_ = nullptr;
     ui::IconButton* saveIcon_ = nullptr;
+    ui::IconButton* downloadIcon_ = nullptr;
+    unsigned downloadGeneration_ = 0;
     ui::IconButton* subscribeIcon_ = nullptr;
     ui::IconButton* queueIcon_ = nullptr;
     ui::IconButton* channelIcon_ = nullptr;
@@ -2042,6 +2225,10 @@ private:
     bool userSubscribed_ = false;  // the same for the subscription
     bool extrasLoaded_ = false;
     bool frameShown_ = false;
+    bool preload_ = false;       // this video is read ahead into the disk (Pre-load, and a file of its own)
+    bool preloadWhole_ = false;  // and to its end: how much is on the console is said
+    bool loadedTold_ = false;    // "the whole video is loaded" was said
+    std::int64_t loadStartedMs_ = 0;
     bool errorShown_ = false;
     bool ageRefused_ = false;  // YouTube keeps this video for an account whose age is confirmed
     bool nextCancelled_ = false;

@@ -8,7 +8,14 @@
 #include <utility>
 #include <vector>
 
+#include "core/task.hpp"
+
 namespace playtube::player {
+
+// Reads bytes `first` to `last` of the file at `url` into `out` (blocking, from one of mpv's threads); false when
+// it could not: refused, no network, cancelled.
+using RangeReader = std::function<bool(const std::string& url, std::int64_t first, std::int64_t last, std::string& out,
+                                       const core::CancelToken& cancel)>;
 
 // A decoded picture: rgb0 bytes (R, G, B, unused), top-down rows of 4 × width bytes, at the video's display size.
 struct VideoFrame {
@@ -31,6 +38,16 @@ struct EngineOptions {
     bool loop = false;          // a Short: starts again at its end, as on YouTube (never an end of file)
     double subtitleScale = 1.0;      // text subtitles' size (0.75 small to 1.5 very large)
     bool subtitleBackground = false;  // a dark box behind text subtitles (read better on a bright picture)
+    // The whole file read ahead and kept on the disk (a weak connection: the video can be left to load, then
+    // watched without a stop). `cacheDir`: where mpv keeps what it read, in files removed as soon as they are
+    // made (they live as long as they are open); empty: 64 MiB ahead in memory, as before. `cacheSeconds`: how far
+    // ahead at most (what bounds the room taken on the disk).
+    std::string cacheDir;
+    double cacheSeconds = 0;
+    // A file whose address tells its size (clen) is read through this, a bounded range at a time, instead of one
+    // request to its end: YouTube sends such a request at about twice the speed the video plays, and bounded
+    // ranges as fast as the connection goes (a 22 minute video in half a minute instead of twelve).
+    RangeReader readRange;
 };
 
 // Options every player gets before anything else: no configuration files, scripts or key bindings of mpv, and a
@@ -74,6 +91,8 @@ public:
         double duration = 0;
         bool paused = false;
         bool buffering = false;
+        double loadedUntil = 0;     // the video is read up to here (its position in seconds)
+        bool loadedToEnd = false;   // and up to its end
         int subtitleTrack = 0;
         int tracks = 0;  // video, audio and subtitle tracks of the file
         double speed = 1;

@@ -304,6 +304,26 @@ void IconButton::drawIcon(NVGcontext* vg, Color color) const {
             nvgStroke(vg);
         }
         break;
+    case Icon::Download:
+    case Icon::DownloadDone:
+        nvgBeginPath(vg);
+        if (icon_ == Icon::Download) {
+            line(vg, 12, 3, 12, 15);
+            nvgMoveTo(vg, 7, 10);
+            nvgLineTo(vg, 12, 15);
+            nvgLineTo(vg, 17, 10);
+        } else {
+            nvgMoveTo(vg, 6.5f, 9.5f);
+            nvgLineTo(vg, 10.5f, 13.5f);
+            nvgLineTo(vg, 18, 6);
+        }
+        nvgMoveTo(vg, 4, 15);  // the tray
+        nvgLineTo(vg, 4, 20);
+        nvgLineTo(vg, 20, 20);
+        nvgLineTo(vg, 20, 15);
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        break;
     case Icon::Queue:
         nvgBeginPath(vg);
         line(vg, 4, 6, 20, 6);

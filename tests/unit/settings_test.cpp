@@ -118,6 +118,7 @@ TEST_CASE("YouTube settings: defaults, round trip, and values out of range repla
     const app::Settings defaults;
     CHECK(defaults.maxHeight == 1080);
     CHECK(defaults.sponsorBlock);
+    CHECK(defaults.preloadMinutes == 0);
     CHECK(defaults.sponsorCategories == std::vector<std::string>{"sponsor", "selfpromo", "interaction"});
     CHECK_FALSE(defaults.customTopics);
     CHECK(defaults.invidious.empty());
@@ -125,6 +126,7 @@ TEST_CASE("YouTube settings: defaults, round trip, and values out of range repla
     app::Settings settings;
     settings.maxHeight = 720;
     settings.sponsorBlock = false;
+    settings.preloadMinutes = app::kPreloadWhole;
     settings.sponsorCategories = {"intro", "outro"};
     settings.customTopics = true;
     settings.homeTopics = {"Cuisine", "Jardinage"};
@@ -133,6 +135,7 @@ TEST_CASE("YouTube settings: defaults, round trip, and values out of range repla
     const app::Settings loaded = app::loadSettings(path);
     CHECK(loaded.maxHeight == 720);
     CHECK_FALSE(loaded.sponsorBlock);
+    CHECK(loaded.preloadMinutes == app::kPreloadWhole);
     CHECK(loaded.sponsorCategories == std::vector<std::string>{"intro", "outro"});
     CHECK(loaded.customTopics);
     CHECK(loaded.homeTopics == std::vector<std::string>{"Cuisine", "Jardinage"});

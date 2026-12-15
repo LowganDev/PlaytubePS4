@@ -60,10 +60,17 @@ private:
 // glow of the accent under it and an outline.
 class VideoCard : public ui::Box {
 public:
-    // channelButton false: □ does nothing (on the channel's own page); compact: the normal size whatever the setting
-    explicit VideoCard(bool channelButton = true, bool compact = false);
+    // channelButton false: □ does nothing (on the channel's own page); compact: the normal size whatever the setting;
+    // optionsLabel: what △ is called when it does something else than queue the video (onQueue is then its action)
+    explicit VideoCard(bool channelButton = true, bool compact = false, std::string optionsLabel = {});
     ~VideoCard() override;
     void show(const youtube::Video& video);
+    // the line under the channel, in place of the views and the date (a download's progress)
+    void setMeta(const std::string& text);
+    // A dialog opened from this card (its options): the card keeps its focused look while the dialog has the
+    // focus, instead of stepping back and forth; the look follows the focus again once it comes back.
+    void keepFocusLook() { keepLook_ = true; }
+    float focusLook() const { return focus_; }  // 0 at rest to 1 focused (for tests)
     std::function<void()> onPress;
     std::function<void()> onChannel;  // □
     std::function<void()> onQueue;    // △
@@ -72,6 +79,7 @@ public:
 
 private:
     float focus_ = 0;
+    bool keepLook_ = false;
     void refreshWatched() const;
     void askBranding(const youtube::Video& video);
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);  // DeArrow's answers come after a card may be gone

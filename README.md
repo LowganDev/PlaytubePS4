@@ -25,7 +25,7 @@ No ads, sponsor segments skipped, your account if you want it.</p>
 
 - **No ads, no sponsors:** [SponsorBlock](https://sponsor.ajay.app) skips sponsors, self-promotion, reminders,
   intros and outros.
-- **Made for the controller:** a home by topics with a row of Shorts, a smooth interface at 30 frames a second,
+- **Made for the controller:** a home by topics with a row of Shorts, a smooth interface at 60 frames a second,
   its buttons always shown on screen.
 - **Your TV's remote:** with HDMI-CEC, Playtube answers the TV's remote, no controller needed (turn on "Enable
   HDMI Device Link" in the PS4's settings).
@@ -34,6 +34,9 @@ No ads, sponsor segments skipped, your account if you want it.</p>
 - **Shorts** played upright, ↑ / ↓ to the next one.
 - **Picks up where you left off:** a red bar under the videos you started, a queue (△ on any video) played before
   the next suggestion.
+- **Downloads:** keep a video on the console and watch it later, even without a connection (the Downloads tab).
+- **Pre-load** (off by default): the video is read ahead onto the console's disk, for a connection that cannot
+  keep up.
 - **Your account, if you want it:** sign in with a code on your phone for your recommendations, subscriptions,
   history, watch later and playlists; like, subscribe, save; what you watch goes into your YouTube history (a
   setting turns it off).

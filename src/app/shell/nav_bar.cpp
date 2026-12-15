@@ -27,7 +27,8 @@ NavTab::NavTab(std::string text, bool current, std::function<void()> onPress)
     : ui::Box(ui::Axis::Row), current_(current) {
     focusable = true;
     drawsOwnFocus = true;
-    padding = {ui::theme().spacingS, ui::theme().spacingL, ui::theme().spacingS, ui::theme().spacingL};
+    // five tabs, the clock, the gear and the account on one line: the French "Téléchargements" needs the room
+    padding = {ui::theme().spacingS, ui::theme().spacingM, ui::theme().spacingS, ui::theme().spacingM};
     cornerRadius = ui::theme().radius;
     crossAlign = ui::CrossAlign::Center;
     label_ = add<ui::Label>(std::move(text), ui::FontStyle{ui::theme().fontBody, ui::FontWeight::SemiBold});
@@ -65,7 +66,7 @@ void NavTab::draw(NVGcontext* vg) const {
         nvgFill(vg);
     }
     if (current_ && !focused_) {
-        const float inset = ui::theme().spacingL;
+        const float inset = ui::theme().spacingM;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, inset, frame.height - kUnderline, frame.width - 2 * inset, kUnderline, kUnderline / 2);
         nvgFillColor(vg, ui::nvgColor(ui::theme().accent));
@@ -79,12 +80,13 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
     gap = ui::theme().spacingS;
     addChild(makeLogo());
     auto* spacer = add<ui::View>();
-    spacer->width = ui::SizeSpec::fixed(ui::theme().spacingXl);
+    spacer->width = ui::SizeSpec::fixed(ui::theme().spacingL);
     AppSession* shared = &session;
     const std::pair<Tab, const char*> tabs[] = {{Tab::Home, "shell.tab.home"},
                                                 {Tab::Search, "shell.tab.search"},
                                                 {Tab::Subscriptions, "shell.tab.subscriptions"},
-                                                {Tab::Library, "shell.tab.library"}};
+                                                {Tab::Library, "shell.tab.library"},
+                                                {Tab::Downloads, "shell.tab.downloads"}};
     for (const auto& tab : tabs) {
         const Tab which = tab.first;
         std::function<void()> press;
@@ -191,8 +193,9 @@ void openTab(AppSession& session, Tab tab) {
 }
 
 void bindTabKeys(ui::View& screen, AppSession& session, Tab current) {
-    static constexpr Tab kOrder[] = {Tab::Home, Tab::Search, Tab::Subscriptions, Tab::Library, Tab::Settings};
-    static constexpr int kCount = 5;
+    static constexpr Tab kOrder[] = {Tab::Home,    Tab::Search,    Tab::Subscriptions,
+                                     Tab::Library, Tab::Downloads, Tab::Settings};
+    static constexpr int kCount = 6;
     int index = 0;
     for (int i = 0; i < kCount; ++i) {
         if (kOrder[i] == current) {

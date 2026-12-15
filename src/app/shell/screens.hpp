@@ -24,6 +24,11 @@ std::unique_ptr<ui::Screen> makeSearch(AppSession& session);
 std::unique_ptr<ui::Screen> makeSubscriptions(AppSession& session);
 // Bibliothèque: history and "watch later" (signed in).
 std::unique_ptr<ui::Screen> makeLibrary(AppSession& session);
+// Téléchargements: the videos kept on the console, with how far each got.
+std::unique_ptr<ui::Screen> makeDownloads(AppSession& session);
+// The message shown when a download ends: done, short of room, or failed (the title without its emoji, which the
+// fonts do not draw).
+std::string downloadEndedText(const Download& d);
 // "Connectez-vous pour …" and a "Se connecter" button that comes back to `tab` once signed in (the focus stays on
 // the tab).
 void addSignInInvitation(ShellScreen& screen, ui::Box& column, const std::string& text, Tab tab);

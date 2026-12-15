@@ -175,10 +175,14 @@ TEST_CASE("L1 and R1 go to the previous and the next tab, from anywhere on a tab
     step(Action::R1);
     CHECK(tab() == app::Tab::Library);
     step(Action::R1);
+    CHECK(tab() == app::Tab::Downloads);
+    step(Action::R1);
     CHECK(tab() == app::Tab::Settings);
     ui::Screen* settings = shell.application->top();
     step(Action::R1);  // the last tab: nothing after it
     CHECK(shell.application->top() == settings);
+    step(Action::L1);
+    CHECK(tab() == app::Tab::Downloads);
     step(Action::L1);
     CHECK(tab() == app::Tab::Library);
     step(Action::L1);

@@ -9,7 +9,7 @@
 
 namespace playtube::app {
 
-enum class Tab { Home, Search, Subscriptions, Library, Settings };
+enum class Tab { Home, Search, Subscriptions, Library, Downloads, Settings };
 
 // A tab of the navigation bar: focused, it fills with the accent; the current tab is underlined with it.
 class NavTab : public ui::Box {

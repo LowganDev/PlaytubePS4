@@ -101,6 +101,8 @@ Settings loadSettings(const std::string& path) {
     settings.crashSeen = std::max<std::int64_t>(0, core::json::integer(root, "crashSeen", 0));
     settings.shorts = core::json::boolean(root, "shorts", true);
     settings.dearrow = core::json::boolean(root, "dearrow", false);
+    const std::int64_t preload = core::json::integer(root, "preloadMinutes", 0);
+    settings.preloadMinutes = preload == 10 || preload == 30 || preload == kPreloadWhole ? static_cast<int>(preload) : 0;
     settings.largeInterface = core::json::boolean(root, "largeInterface", true);
     const int speed = static_cast<int>(core::json::integer(root, "speedPercent", 100));
     for (const double known : youtube::playbackSpeeds()) {  // only a speed the player offers
@@ -161,6 +163,7 @@ bool saveSettings(const std::string& path, const Settings& settings) {
     writer.key("crashSeen").value(settings.crashSeen);
     writer.key("shorts").value(settings.shorts);
     writer.key("dearrow").value(settings.dearrow);
+    writer.key("preloadMinutes").value(static_cast<std::int64_t>(settings.preloadMinutes));
     writer.key("largeInterface").value(settings.largeInterface);
     writer.key("speedPercent").value(settings.speedPercent);
     writer.key("captionLanguage").value(settings.captionLanguage);

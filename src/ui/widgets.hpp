@@ -18,6 +18,8 @@ public:
     Button(std::string text, std::function<void()> onPress);
     void setText(std::string text);
     void setPrimary(bool primary);
+    // an action that deletes something: red while it has the focus
+    void setDestructive(bool destructive);
     void onFocusChanged(bool focused) override;
     void onThemeChanged() override;
 
@@ -26,6 +28,7 @@ private:
     Label* label_;
     bool focused_ = false;
     bool primary_ = false;
+    bool destructive_ = false;
 };
 
 class ProgressBar : public View {
@@ -85,7 +88,9 @@ std::unique_ptr<View> makeChoiceDialog(std::string title, std::vector<std::strin
                                        std::function<void(int)> chosen);
 
 // Modal card: title, message, one button per entry (pressing one closes the dialog, then runs its action).
+// `destructive`: the index of the button that deletes something (red while focused), -1 for none.
 std::unique_ptr<View> makeDialog(std::string title, std::string message,
-                                 std::vector<std::pair<std::string, std::function<void()>>> buttons);
+                                 std::vector<std::pair<std::string, std::function<void()>>> buttons,
+                                 int destructive = -1);
 
 }  // namespace playtube::ui

@@ -36,6 +36,11 @@ void Button::setPrimary(bool primary) {
     refresh();
 }
 
+void Button::setDestructive(bool destructive) {
+    destructive_ = destructive;
+    refresh();
+}
+
 void Button::onFocusChanged(bool focused) {
     focused_ = focused;
     refresh();
@@ -48,8 +53,9 @@ void Button::onThemeChanged() {
 
 void Button::refresh() {
     const bool lit = focused_ || primary_;
-    background = lit ? theme().controlFocused : theme().control;
-    label_->color = lit ? theme().onAccent : theme().text;
+    const bool red = focused_ && destructive_;
+    background = red ? theme().error : lit ? theme().controlFocused : theme().control;
+    label_->color = red ? Color{0xFF, 0xFF, 0xFF, 0xFF} : lit ? theme().onAccent : theme().text;
     label_->style.weight = lit ? FontWeight::SemiBold : FontWeight::Regular;
     label_->markDirty();
 }
@@ -287,7 +293,7 @@ private:
 }  // namespace
 
 std::unique_ptr<View> makeDialog(std::string title, std::string message,
-                                 std::vector<std::pair<std::string, std::function<void()>>> buttons) {
+                                 std::vector<std::pair<std::string, std::function<void()>>> buttons, int destructive) {
     auto overlay = std::make_unique<Stack>();
     overlay->width = SizeSpec::fill();
     overlay->height = SizeSpec::fill();
@@ -312,8 +318,9 @@ std::unique_ptr<View> makeDialog(std::string title, std::string message,
     auto* row = card->add<DialogButtons>(buttons.size() > 2);
     row->gap = theme().spacingM;
     row->width = SizeSpec::fill();
+    int index = 0;
     for (auto& entry : buttons) {
-        row->add<Button>(entry.first, [action = entry.second] {
+        auto* button = row->add<Button>(entry.first, [action = entry.second] {
             Application* app = Application::current();
             if (app != nullptr) {
                 app->closeModal();
@@ -322,6 +329,7 @@ std::unique_ptr<View> makeDialog(std::string title, std::string message,
                 action();
             }
         });
+        button->setDestructive(index++ == destructive);
     }
     return overlay;
 }

@@ -144,7 +144,7 @@ void WatchedBar::draw(NVGcontext* vg) const {
     nvgFill(vg);
 }
 
-VideoCard::VideoCard(bool channelButton, bool compact) : ui::Box(ui::Axis::Column) {
+VideoCard::VideoCard(bool channelButton, bool compact, std::string optionsLabel) : ui::Box(ui::Axis::Column) {
     focusable = true;
     drawsOwnFocus = true;
     auto* picture = add<ui::Stack>();
@@ -182,7 +182,7 @@ VideoCard::VideoCard(bool channelButton, bool compact) : ui::Box(ui::Axis::Colum
         return true;
     });
     bind(
-        platform::Action::Options, ui::tr("queue.add"),
+        platform::Action::Options, optionsLabel.empty() ? ui::tr("queue.add") : optionsLabel,
         [this] {
             if (onQueue && queueable_) {
                 onQueue();
@@ -207,7 +207,17 @@ VideoCard::~VideoCard() {
     }
 }
 
+void VideoCard::setMeta(const std::string& text) {
+    if (text != meta_->text()) {
+        meta_->setText(text);
+    }
+}
+
 void VideoCard::show(const youtube::Video& video) {
+    if (video.id != videoId_ && keepLook_) {  // another video in this card (a list reloaded): no dialog of its own
+        keepLook_ = false;
+        focus_ = 0;
+    }
     image_->setUrl(video.thumbnail);
     title_->setText(core::withoutEmoji(video.title));
     // a playlist: its owner (or "Playlist"), when it was updated, its size in the corner
@@ -281,6 +291,10 @@ void VideoCard::refreshWatched() const {
 }
 
 void VideoCard::onFocusChanged(bool focused) {
+    if (!focused && keepLook_) {
+        return;  // a dialog of its own has the focus: the card stays as it was
+    }
+    keepLook_ = false;
     if (ui::context().animator != nullptr) {
         ui::context().animator->animate(&focus_, focused ? 1.0f : 0.0f, ui::theme().focusMs, ui::Easing::Smooth,
                                         this);

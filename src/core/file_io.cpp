@@ -2,6 +2,11 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef PLAYTUBE_PS4
+#include <sys/statfs.h>
+#else
+#include <sys/statvfs.h>
+#endif
 #include <unistd.h>
 
 #include <cerrno>
@@ -9,6 +14,25 @@
 #include <utility>
 
 namespace playtube::core {
+
+long long freeBytes(const std::string& folder) {
+#ifdef PLAYTUBE_PS4
+    // OpenOrbis' statvfs is a stub that never fills its result (seen in Playfin); its statfs opens the folder and
+    // asks the system's fstatfs, which fills FreeBSD's struct statfs, and returns the descriptor it opened rather
+    // than 0: only a negative value is a failure
+    struct statfs info {};
+    if (::statfs(folder.c_str(), &info) < 0 || info.f_bsize == 0 || info.f_blocks == 0 || info.f_bavail <= 0) {
+        return 0;
+    }
+    return static_cast<long long>(info.f_bavail) * static_cast<long long>(info.f_bsize);
+#else
+    struct statvfs info {};
+    if (::statvfs(folder.c_str(), &info) != 0) {
+        return 0;
+    }
+    return static_cast<long long>(info.f_bavail) * static_cast<long long>(info.f_frsize);
+#endif
+}
 
 ReadStatus readSmallFile(const std::string& path, std::size_t maxBytes, std::string& out) {
     const int fd = ::open(path.c_str(), O_RDONLY);
