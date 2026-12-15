@@ -58,10 +58,11 @@ No ads, sponsor segments skipped, your account if you want it.</p>
 
 ![V2F's channel](images/screens/channel.jpg)
 
+![Downloads](images/screens/downloads.jpg)
+
 ![Settings](images/screens/settings.jpg)
 
-<sub>Screenshots from the Linux build. The home shows the latest videos of V2F, Feldup, Théorus, Underscore_ and
-POTATOZ.</sub>
+<sub>Screenshots from the Linux build.</sub>
 
 Playtube is not affiliated with Google or YouTube.
 

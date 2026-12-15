@@ -1,10 +1,22 @@
-# The settings, from the gear beside the account
+# The settings, from the gear beside the account, the focus on Pre-load
 wait 60
 press Up
 press Right
 press Right
 press Right
 press Right
+press Right
 press Confirm
+wait 30
+press Down
+press Down
+press Down
+press Down
+press Down
+press Down
+press Down
+press Down
+press Down
+press Down
 wait 30
 screenshot settings

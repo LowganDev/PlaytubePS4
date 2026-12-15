@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The README's screenshots (images/screens/), made by the Linux build in English against the real YouTube,
-# signed out (nothing of an account shows): V2F's channel and the settings; the home is signed in on the fake
-# YouTube. YouTube's replies change: look at every picture before keeping it.
+# signed out (nothing of an account shows): V2F's channel and the settings; the home and the Downloads tab are
+# signed in on the fake YouTube. YouTube's replies change: look at every picture before keeping it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cmake --build --preset linux-debug
@@ -15,12 +15,14 @@ for script in scripts/readme/channel.script scripts/readme/settings.script; do
     LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 SDL_VIDEODRIVER=offscreen MESA_LOADER_DRIVER_OVERRIDE=llvmpipe timeout 400 \
         "$build/playtube" --hidden --screen shell --data-dir "$data" --test-script "$script" --test-output "$out"
 done
-# The first screenshot, signed in: the home's For you and Subscriptions rows from the fake YouTube, filled with the
-# latest videos of a few creators (scripts/readme/make-showcase.py); no topic rows
+# Signed in: the home's For you and Subscriptions rows from the fake YouTube, filled with chosen videos and
+# Underscore_'s (scripts/readme/make-showcase.py), no topic rows; then the Downloads tab, the chosen videos as
+# downloads (scripts/readme/make-downloads.py)
 showcase=$out/showcase
 python3 scripts/readme/make-showcase.py "$showcase"
 data=$out/data-signed
 mkdir -p "$data"
+python3 scripts/readme/make-downloads.py "$showcase" "$data"
 cp tests/ui/signed.account "$data/account.json"
 echo '{"homeTopics":[]}' > "$data/settings.json"
 "$build/tests/fake_youtube" --url-file "$out/url" --showcase "$showcase" > /dev/null &

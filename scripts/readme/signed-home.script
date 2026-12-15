@@ -1,5 +1,12 @@
-# The signed-in home (fake_youtube --showcase): For you, then Subscriptions
+# The signed-in home (fake_youtube --showcase): For you, then Subscriptions; then the Downloads tab
+# (scripts/readme/make-downloads.py)
 wait 60
 press Down
 wait 30
 screenshot home
+press R1
+press R1
+press R1
+press R1
+wait 60
+screenshot downloads

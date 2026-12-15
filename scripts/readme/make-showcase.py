@@ -1,27 +1,28 @@
 #!/usr/bin/env python3
-"""The signed-in home of the README's first screenshot: "For you" and "Subscriptions" filled with the latest videos
-of a few French creators, as the TV client's tiles, and their thumbnails, for fake_youtube --showcase.
+"""The signed-in home of the README's first screenshot: "For you" holds a chosen list of videos, then two of
+Underscore_'s, and "Subscriptions" the latest of Underscore_, POTATOZ's best-of and Hugo Délire's VOD channel, then
+more of Underscore_'s, as the TV client's tiles, with their thumbnails, for fake_youtube --showcase.
 
     python3 scripts/readme/make-showcase.py OUT_DIR
 
-Asks YouTube's public web API (no account) for each channel's Videos tab (needs Pillow). Writes OUT_DIR/recommended.json,
-OUT_DIR/subscriptions.json and OUT_DIR/img/vi/<id>/hq720.jpg.
+Asks YouTube's public web API (no account) for each chosen video and for the channels' Videos tab (needs Pillow).
+Writes OUT_DIR/recommended.json, OUT_DIR/subscriptions.json, OUT_DIR/img/vi/<id>/hq720.jpg and OUT_DIR/chosen.json
+(the chosen videos, for scripts/readme/make-downloads.py).
 """
 import io
 import json
 import os
 import sys
+import time
 import urllib.request
+from datetime import datetime, timezone
 
 from PIL import Image
 
-CHANNELS = [  # (name, channel id)
-    ("V2F", "UCnxEvD2eagj2VgtkFL5wDHA"),
-    ("Feldup", "UCQVaKQcp4OxSg1eC6SF3NTw"),
-    ("Théorus", "UCvdfxZgZ939jU-21VhTNIOQ"),
-    ("Underscore_", "UCWedHS9qKebauVIK2J7383g"),
-    ("POTATOZ - LIVE & BEST-OF", "UCWOigXsq13-_-XM3vOajXFg"),
-]
+CHOSEN = ["OMRwo4zW4bc", "SWTkcIqmviY", "kq4lFFbe2Xw", "U4S-RGNyTJA", "wCbdM5D491M", "vL3MicCtuus"]
+FILLER = ("Underscore_", "UCWedHS9qKebauVIK2J7383g")
+SUBSCRIBED = [("POTATOZ - LIVE & BEST-OF", "UCWOigXsq13-_-XM3vOajXFg"),
+              ("Hugo Délire - Les VOD", "UCqazfKOvV6JPcSHG1vif2sw")]
 AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
 
 
@@ -69,6 +70,43 @@ def videos(channel_name, channel_id, count):
     return out
 
 
+def views_text(count):
+    """2944513 -> "2.9M views", as YouTube shortens them (cut, not rounded)."""
+    if count >= 1000000:
+        return "%sM views" % ("%.1f" % (count // 100000 / 10)).rstrip("0").rstrip(".")
+    if count >= 10000:
+        return "%dK views" % (count // 1000)
+    if count >= 1000:
+        return "%sK views" % ("%.1f" % (count // 100 / 10)).rstrip("0").rstrip(".")
+    return "%d views" % count
+
+
+def ago(published):
+    days = (datetime.now(timezone.utc) - datetime.fromisoformat(published)).days
+    for size, unit in ((365, "year"), (30, "month"), (7, "week"), (1, "day")):
+        if days >= size:
+            n = days // size
+            return "%d %s%s ago" % (n, unit, "" if n == 1 else "s")
+    return "today"
+
+
+def duration_text(seconds):
+    h, rest = divmod(seconds, 3600)
+    return "%d:%02d:%02d" % (h, rest // 60, rest % 60) if h else "%d:%02d" % (rest // 60, rest % 60)
+
+
+def chosen(video_id):
+    """One video from the player answer (its details come even when it is not playable here)."""
+    reply = post("player", {"videoId": video_id})
+    details = reply["videoDetails"]
+    published = reply.get("microformat", {}).get("playerMicroformatRenderer", {}).get("publishDate", "")
+    seconds = int(details["lengthSeconds"])
+    return {"id": video_id, "title": details["title"], "channel": details["author"],
+            "channelId": details["channelId"], "views": views_text(int(details.get("viewCount", "0"))),
+            "when": ago(published) if published else "", "duration": duration_text(seconds), "seconds": seconds,
+            "picture": details["thumbnail"]["thumbnails"][-1]["url"]}
+
+
 def tile(video):
     line = lambda text: {"lineItemRenderer": {"text": {"simpleText": text}}}
     return {"tileRenderer": {
@@ -92,14 +130,23 @@ def feed(items):
 
 
 def main(out):
-    by_channel = [videos(name, cid, 4) for name, cid in CHANNELS]
-    # For you: the most viewed first video of each channel, then the others; Subscriptions: the latest of each
-    recommended = [v for i in (1, 2, 3, 0) for vs in by_channel for v in vs[i:i + 1]]
-    subscriptions = [v for i in (0, 1) for vs in reversed(by_channel) for v in vs[i:i + 1]]
+    picks = []
+    for video_id in CHOSEN:
+        picks.append(chosen(video_id))
+        time.sleep(1)  # a few requests, not a burst
+    filler = videos(*FILLER, 6)
+    latest = []
+    for name, channel_id in SUBSCRIBED:  # each one's latest that is not already among the chosen videos
+        latest += [v for v in videos(name, channel_id, 2) if v["id"] not in CHOSEN][:1]
+    # For you: the chosen videos, then two of Underscore_'s; Subscriptions: the latest of each channel, then more
+    recommended = picks + filler[4:6]
+    subscriptions = filler[:1] + latest + filler[1:4]
     os.makedirs(out, exist_ok=True)
     for name, items in (("recommended.json", recommended), ("subscriptions.json", subscriptions)):
         with open(os.path.join(out, name), "w", encoding="utf-8") as f:
             json.dump(feed(items), f, ensure_ascii=False)
+    with open(os.path.join(out, "chosen.json"), "w", encoding="utf-8") as f:
+        json.dump(picks, f, ensure_ascii=False, indent=1)
     for video in recommended + subscriptions:
         path = os.path.join(out, "img", "vi", video["id"], "hq720.jpg")
         if not os.path.exists(path):
