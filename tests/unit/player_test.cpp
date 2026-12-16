@@ -571,6 +571,35 @@ TEST_CASE("player: OPTIONS puts the focus on the row and takes it back, as △ d
     CHECK(shell.application->videoSource() == nullptr);
 }
 
+TEST_CASE("player: \xE2\x97\x8B or \xE2\x86\x91 on the row hides the bar at once, without leaving the video") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.press(Action::Down);
+    shell.press(Action::Confirm);  // Play: the bar would hide by itself only after its delay
+    REQUIRE(focusedIcon(shell) != nullptr);
+    CHECK(shows(*shell.application, "Demo"));
+    shell.press(Action::Back);
+    picture(shell);
+    CHECK(focusedIcon(shell) == nullptr);
+    CHECK_FALSE(shows(*shell.application, "Demo"));  // hidden now, not 4 s later
+    CHECK(shell.application->videoSource() != nullptr);
+    shell.press(Action::Down);  // the row again
+    REQUIRE(focusedIcon(shell) != nullptr);
+    CHECK(shows(*shell.application, "Demo"));
+    shell.press(Action::Up);
+    picture(shell);
+    CHECK(focusedIcon(shell) == nullptr);
+    CHECK_FALSE(shows(*shell.application, "Demo"));
+    CHECK(shell.application->videoSource() != nullptr);
+    shell.press(Action::Back);  // on the video: it leaves
+    CHECK(shell.application->videoSource() == nullptr);
+}
+
 TEST_CASE("player: playing, the bar stays past its delay while the row has the focus, and hides once it is left") {
     Shell shell;
     shell.youtube.servePlayableMedia();

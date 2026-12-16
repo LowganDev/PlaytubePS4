@@ -822,6 +822,16 @@ private:
         markDirty();
     }
 
+    // ◯ or ↑ on the row: back to the video with nothing over it, at once
+    void hideRow() {
+        if (ui::Application* app = ui::Application::current(); app != nullptr && rowFocused()) {
+            app->focus().focus(this);
+        }
+        barUntil_ = 0;
+        setBarShown(false);
+        markDirty();
+    }
+
     // the rating and the subscription YouTube confirmed (the active rating filled, a ticked bell when subscribed),
     // the counts in the names; signed out, the counts go in the channel line
     void refreshActions() {
@@ -1446,7 +1456,7 @@ private:
                 return true;
             }
             if (rowFocused()) {
-                leaveRow();
+                hideRow();
                 return true;
             }
             return false;  // the application pops the player
@@ -1460,8 +1470,10 @@ private:
             }
             showBar();
         } else if (rowFocused()) {
-            // ↓: the suggestions under the row; else the focus stays in it
-            if (direction <= 0 || !openSuggestions()) {
+            // ↓: the suggestions under the row (else the focus stays in it); ↑: the row and the bar hide
+            if (direction < 0) {
+                hideRow();
+            } else if (!openSuggestions()) {
                 showBar();
             }
         } else if (shorts_) {
