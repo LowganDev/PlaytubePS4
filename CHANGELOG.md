@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1 (2026-12-16)
+
+- Fixed: Playtube could close at start with the error CE-34878-0. The PS4's C library gave all of Playtube's
+  threads the same number, so two of them starting together looked like an endless loop. (reported by @yukera
+  and @synixsynix404-collab)
+
 ## 1.5.0 (2026-12-15)
 
 - Downloads: Download, in the player's row, keeps a video on the console to watch it later, even without a
