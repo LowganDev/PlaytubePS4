@@ -12,6 +12,7 @@
 #include "core/file_io.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
+#include "core/utf.hpp"
 
 namespace playtube::app {
 
@@ -95,6 +96,89 @@ std::vector<std::string> thumbnailUrls(const std::string& videoId) {
 }
 
 }  // namespace
+
+std::string groupName(const std::string& typed) {
+    std::string out;
+    std::size_t pos = 0;
+    std::size_t count = 0;
+    std::size_t lastInk = 0;  // the length up to the last character that is not a space
+    while (pos < typed.size() && count < 120) {
+        const char32_t c = core::nextCodePoint(typed, pos);
+        if (c < 0x20 || c == 0x7F || (c >= 0x80 && c < 0xA0) || c == 0xFFFD) {
+            continue;  // control characters, bad bytes
+        }
+        if (c == U' ' && out.empty()) {
+            continue;
+        }
+        core::appendCodePoint(out, c);
+        ++count;
+        if (c != U' ') {
+            lastInk = out.size();
+        }
+    }
+    out.resize(lastInk);
+    return out;
+}
+
+namespace {
+
+// A letter as the search compares it: small, Latin letters without their accent.
+char32_t searchLetter(char32_t c) {
+    if (c >= U'A' && c <= U'Z') {
+        return c + 32;
+    }
+    if (c >= 0xC0 && c <= 0x17F) {  // Latin-1 and Latin Extended-A
+        static const char* const kLatin1 =  // U+00C0 to U+00FF ('?': not a letter with an accent)
+            "aaaaaa?ceeeeiiii?nooooo?ouuuuy??aaaaaa?ceeeeiiii?nooooo?ouuuuy?y";
+        if (c <= 0xFF) {
+            const char plain = kLatin1[c - 0xC0];
+            return plain == '?' ? c : static_cast<char32_t>(plain);
+        }
+        static const char* const kExtendedA =  // U+0100 to U+017F
+            "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiii??jjkk?lllllllll"
+            "lnnnnnn???oooooo??rrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzz?";
+        const char plain = kExtendedA[c - 0x100];
+        return plain == '?' ? c : static_cast<char32_t>(plain);
+    }
+    if ((c >= 0x391 && c <= 0x3A9 && c != 0x3A2) || (c >= 0x410 && c <= 0x42F)) {  // Greek, Cyrillic capitals
+        return c + 0x20;
+    }
+    if (c >= 0x400 && c <= 0x40F) {  // Ѐ to Џ
+        return c + 0x50;
+    }
+    return c;
+}
+
+std::string searchKey(const std::string& text) {
+    std::string out;
+    std::size_t pos = 0;
+    bool space = true;  // spaces at the start go, runs of them count as one
+    while (pos < text.size()) {
+        const char32_t c = searchLetter(core::nextCodePoint(text, pos));
+        const bool blank = c == U' ' || c == U'\t' || c == U'\n' || c == 0xA0;
+        if (blank) {
+            if (!space) {
+                out += ' ';
+            }
+            space = true;
+            continue;
+        }
+        space = false;
+        core::appendCodePoint(out, c);
+    }
+    while (!out.empty() && out.back() == ' ') {
+        out.pop_back();
+    }
+    return out;
+}
+
+}  // namespace
+
+bool matchesSearch(const Download& download, const std::string& query) {
+    const std::string key = searchKey(query);
+    return key.empty() || searchKey(download.title).find(key) != std::string::npos ||
+           searchKey(download.channelName).find(key) != std::string::npos;
+}
 
 bool isVideoId(const std::string& id) {
     if (id.size() != 11) {
@@ -247,6 +331,7 @@ Downloads::Downloads(std::string folder) : folder_(std::move(folder)) {
         d.total = std::max<std::int64_t>(0, core::json::integer(item, "total"));
         d.addedAt = std::max<std::int64_t>(0, core::json::integer(item, "added"));
         d.hasThumbnail = exists(pathOf(d.videoId, "thumb.jpg"));
+        d.group = groupName(bounded(core::json::string(item, "group"), 1024));
         if (d.state == DownloadState::Done && !exists(pathOf(d.videoId, "video.mp4"))) {
             d.state = DownloadState::Failed;  // its file went (removed by hand): it can be downloaded again
             d.error = core::ErrorKind::Storage;
@@ -296,6 +381,66 @@ std::vector<Download> Downloads::list() const {
         }
     }
     return out;
+}
+
+std::vector<std::string> Downloads::groups() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> out;
+    for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {  // the newest download first
+        const std::string& group = it->download.group;
+        if (!it->removed && !group.empty() && std::find(out.begin(), out.end(), group) == out.end()) {
+            out.push_back(group);
+        }
+    }
+    return out;
+}
+
+bool Downloads::setGroup(const std::string& videoId, const std::string& group) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Entry* e = entry(videoId);
+    if (e == nullptr || e->removed) {
+        return false;
+    }
+    e->download.group = groupName(group);
+    changed();
+    save();
+    return true;
+}
+
+bool Downloads::renameGroup(const std::string& group, const std::string& newName) {
+    const std::string name = groupName(newName);
+    std::lock_guard<std::mutex> lock(mutex_);
+    bool exists = false;
+    bool taken = false;
+    for (const Entry& e : entries_) {
+        exists = exists || (!e.removed && e.download.group == group);
+        taken = taken || (!e.removed && e.download.group == name);
+    }
+    if (group.empty() || name.empty() || !exists || (taken && name != group)) {
+        return false;
+    }
+    for (Entry& e : entries_) {
+        if (e.download.group == group) {
+            e.download.group = name;
+        }
+    }
+    changed();
+    save();
+    return true;
+}
+
+void Downloads::dissolveGroup(const std::string& group) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (group.empty()) {
+        return;
+    }
+    for (Entry& e : entries_) {
+        if (e.download.group == group) {
+            e.download.group.clear();
+        }
+    }
+    changed();
+    save();
 }
 
 std::optional<Download> Downloads::find(const std::string& videoId) const {
@@ -701,6 +846,9 @@ void Downloads::save() {
         writer.key("separateAudio").value(d.separateAudio);
         writer.key("total").value(static_cast<std::int64_t>(d.total));
         writer.key("added").value(d.addedAt);
+        if (!d.group.empty()) {
+            writer.key("group").value(d.group);
+        }
         writer.end();
     }
     writer.end();

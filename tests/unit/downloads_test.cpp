@@ -383,3 +383,68 @@ TEST_CASE("downloads: removed while it downloads, it stops and leaves nothing") 
     CHECK_FALSE(std::filesystem::exists(folder + "/jjjjjjjjjjj"));
     CHECK(app::Downloads(folder).list().empty());
 }
+
+TEST_CASE("downloads: a group's name is trimmed, cleaned and cut at 120 characters") {
+    CHECK(app::groupName("  Musique  ") == "Musique");
+    CHECK(app::groupName("\n\t ") == "");
+    CHECK(app::groupName("a\x01" "b\nc") == "abc");
+    std::string longName;
+    for (int i = 0; i < 130; ++i) {
+        longName += "\xC3\xA9";  // é
+    }
+    CHECK(app::groupName(longName).size() == 240);  // 120 characters of two bytes
+}
+
+TEST_CASE("downloads: videos go into groups, kept across a restart; a group is renamed or dissolved") {
+    Dir dir;
+    writeText(dir.path + "/downloads.json",
+              R"({"version":1,"downloads":[)"
+              R"({"id":"aaaaaaaaaaa","title":"A","state":"paused","added":1},)"
+              R"({"id":"bbbbbbbbbbb","title":"B","state":"paused","added":2},)"
+              R"({"id":"ccccccccccc","title":"C","state":"paused","added":3,"group":"  Old\n  "}]})");
+    {
+        app::Downloads downloads(dir.path);
+        CHECK(downloads.find("ccccccccccc")->group == "Old");  // read cleaned
+        CHECK(downloads.groups() == std::vector<std::string>{"Old"});
+        CHECK(downloads.setGroup("aaaaaaaaaaa", " Musique "));
+        CHECK(downloads.setGroup("ccccccccccc", "Cours"));
+        CHECK_FALSE(downloads.setGroup("zzzzzzzzzzz", "Cours"));  // not a download
+        CHECK(downloads.find("aaaaaaaaaaa")->group == "Musique");
+        // the group whose newest video is the most recent comes first
+        CHECK(downloads.groups() == std::vector<std::string>{"Cours", "Musique"});
+    }
+    {
+        app::Downloads downloads(dir.path);  // started again
+        CHECK(downloads.find("aaaaaaaaaaa")->group == "Musique");
+        CHECK(downloads.find("bbbbbbbbbbb")->group.empty());
+        const unsigned before = downloads.generation();
+        CHECK(downloads.renameGroup("Musique", "Sons"));
+        CHECK(downloads.generation() != before);  // the screens draw again
+        CHECK(downloads.find("aaaaaaaaaaa")->group == "Sons");
+        CHECK_FALSE(downloads.renameGroup("Sons", "Cours"));  // that name is another group's
+        CHECK_FALSE(downloads.renameGroup("Sons", "  "));
+        CHECK_FALSE(downloads.renameGroup("Nothing", "Else"));
+        downloads.dissolveGroup("Cours");  // its videos stay, in no group
+        CHECK(downloads.find("ccccccccccc").has_value());
+        CHECK(downloads.find("ccccccccccc")->group.empty());
+        CHECK(downloads.groups() == std::vector<std::string>{"Sons"});
+        CHECK(downloads.setGroup("aaaaaaaaaaa", ""));  // out of its group
+        CHECK(downloads.groups().empty());
+    }
+    app::Downloads downloads(dir.path);
+    CHECK(downloads.groups().empty());
+}
+
+TEST_CASE("downloads: the search finds a title or a channel, whatever the case and the accents") {
+    app::Download d;
+    d.title = "Les \xC3\x89toiles de l'\xC3\xA9t\xC3\xA9";  // Les Étoiles de l'été
+    d.channelName = "Science \xC3\x89tonnante";
+    CHECK(app::matchesSearch(d, "etoiles"));
+    CHECK(app::matchesSearch(d, "\xC3\x89T\xC3\x89"));  // ÉTÉ
+    CHECK(app::matchesSearch(d, "  science eton "));
+    CHECK(app::matchesSearch(d, ""));
+    CHECK_FALSE(app::matchesSearch(d, "lune"));
+    d.title = "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82 \xD0\x9C\xD0\xB8\xD1\x80";  // Привет Мир
+    CHECK(app::matchesSearch(d, "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"));  // привет
+    CHECK(app::matchesSearch(d, "\xD0\x9C\xD0\x98\xD0\xA0"));                              // МИР
+}

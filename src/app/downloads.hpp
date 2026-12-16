@@ -38,6 +38,7 @@ struct Download {
     core::ErrorKind error = core::ErrorKind::Network;  // Failed: why (Storage: not enough space on the console)
     std::int64_t addedAt = 0;   // seconds since 1970
     bool hasThumbnail = false;
+    std::string group;  // the group it was put in (groupName), "" none
 
     int percent() const;  // 0 to 100 (0 while the size is not known)
 };
@@ -99,6 +100,15 @@ public:
     void resume(const std::string& videoId);  // a paused or failed one waits again
     void remove(const std::string& videoId);  // stops it and deletes its files
 
+    // Groups: a download may be in one, by its name; a group exists while a download is in it.
+    // The groups' names, the one holding the most recent download first.
+    std::vector<std::string> groups() const;
+    // Puts a download in `group` (cleaned by groupName; "" takes it out of its group). False: not a download.
+    bool setGroup(const std::string& videoId, const std::string& group);
+    // False: no such group, an empty new name, or the name of another group.
+    bool renameGroup(const std::string& group, const std::string& newName);
+    void dissolveGroup(const std::string& group);  // its downloads stay, in no group
+
     // Called on the downloads' thread when one ends, done or failed (not paused nor removed).
     std::function<void(const Download&)> onFinished;
     // The disk's free space (core::freeBytes of the folder; tests replace it); 0: not known, nothing is checked.
@@ -136,6 +146,13 @@ private:
     bool pauseCurrent_ = false;
     unsigned generation_ = 1;
 };
+
+// A group's name as kept: no control characters, no space around it, 120 characters at most ("" when nothing is
+// left).
+std::string groupName(const std::string& typed);
+// Whether a download's title or channel holds `query`, whatever the case and the accents (Latin letters lose
+// their accents; Greek and Cyrillic capitals match their small letters). An empty query matches.
+bool matchesSearch(const Download& download, const std::string& query);
 
 // A YouTube video id: 11 letters, digits, "-" or "_".
 bool isVideoId(const std::string& id);
