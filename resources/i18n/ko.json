@@ -298,6 +298,8 @@
   "downloads.no_space_toast": "'{0}'을(를) 저장할 공간이 본체에 부족합니다.",
   "downloads.mb": "{0}MB",
   "downloads.gb": "{0}GB",
+  "downloads.storage": "다운로드: {0} · 콘솔 여유 공간: {1}",
+  "downloads.storage_taken": "다운로드: {0}",
   "downloads.options": "옵션",
   "downloads.play": "재생",
   "downloads.pause": "일시중지",

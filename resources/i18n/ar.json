@@ -298,6 +298,8 @@
   "downloads.no_space_toast": "لا توجد مساحة كافية على الجهاز لـ«{0}».",
   "downloads.mb": "{0} م.ب",
   "downloads.gb": "{0} غ.ب",
+  "downloads.storage": "التنزيلات: {0} · المساحة الفارغة على الجهاز: {1}",
+  "downloads.storage_taken": "التنزيلات: {0}",
   "downloads.options": "خيارات",
   "downloads.play": "تشغيل",
   "downloads.pause": "إيقاف مؤقت",

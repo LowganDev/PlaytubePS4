@@ -298,6 +298,8 @@
   "downloads.no_space_toast": "\"{0}\" için konsolda yeterli alan yok.",
   "downloads.mb": "{0} MB",
   "downloads.gb": "{0} GB",
+  "downloads.storage": "İndirilenler: {0} · Konsolda boş alan: {1}",
+  "downloads.storage_taken": "İndirilenler: {0}",
   "downloads.options": "Seçenekler",
   "downloads.play": "Oynat",
   "downloads.pause": "Duraklat",

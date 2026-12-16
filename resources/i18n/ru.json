@@ -310,6 +310,8 @@
   "downloads.no_space_toast": "Недостаточно места на консоли для «{0}».",
   "downloads.mb": "{0} МБ",
   "downloads.gb": "{0} ГБ",
+  "downloads.storage": "Загрузки: {0} · Свободно на консоли: {1}",
+  "downloads.storage_taken": "Загрузки: {0}",
   "downloads.options": "Параметры",
   "downloads.play": "Смотреть",
   "downloads.pause": "Приостановить",

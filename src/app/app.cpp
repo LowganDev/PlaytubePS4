@@ -373,6 +373,9 @@ int run(const Options& options) {
                     }
                 });
             });
+            if (testMode) {  // screenshots do not change with the disk: 85 GB free
+                session.downloads().freeSpace = [] { return 85LL * 1024 * 1024 * 1024; };
+            }
         }
         application.setTransitions(!testMode);  // screenshots of script tests show screens at rest
         session.completeAccount();               // on the worker pool, now that it exists

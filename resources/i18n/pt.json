@@ -298,6 +298,8 @@
   "downloads.no_space_toast": "Não há espaço suficiente na consola para «{0}».",
   "downloads.mb": "{0} MB",
   "downloads.gb": "{0} GB",
+  "downloads.storage": "Downloads: {0} · Livre na consola: {1}",
+  "downloads.storage_taken": "Downloads: {0}",
   "downloads.options": "Opções",
   "downloads.play": "Reproduzir",
   "downloads.pause": "Pausar",

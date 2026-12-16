@@ -304,6 +304,8 @@
   "downloads.no_space_toast": "V konzoli není dost místa pro „{0}“.",
   "downloads.mb": "{0} MB",
   "downloads.gb": "{0} GB",
+  "downloads.storage": "Stažené: {0} · Volné místo v konzoli: {1}",
+  "downloads.storage_taken": "Stažené: {0}",
   "downloads.options": "Možnosti",
   "downloads.play": "Přehrát",
   "downloads.pause": "Pozastavit",

@@ -140,6 +140,30 @@ TEST_CASE("downloads: Download in the player keeps the video, the tab lists it, 
     CHECK(showsSomewhere(*shell.application, "No downloads yet."));
 }
 
+TEST_CASE("downloads: the tab tells what the downloads take and what is free on the console") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.session.setDownloadsFolder(shell.dir.path + "/downloads");
+    shell.session.downloads().freeSpace = [] { return 85LL * 1024 * 1024 * 1024; };
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Downloads));
+    shell.frames(10);
+    CHECK(showsSomewhere(*shell.application, "Downloads: 0 MB"));  // none yet
+    CHECK(showsSomewhere(*shell.application, "Free on the console: 85 GB"));
+    app::Download d;
+    d.videoId = "dQw4w9WgXcQ";
+    d.title = "Demo";
+    REQUIRE(shell.session.downloads().add(d));  // test mode: it runs to its end
+    shell.frames(40);                           // the tab follows the downloads
+    CHECK_FALSE(showsSomewhere(*shell.application, "Downloads: 0 MB"));
+    CHECK(showsSomewhere(*shell.application, "Downloads: "));
+    shell.session.downloads().freeSpace = [] { return 0LL; };  // not known: only the downloads' size
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Downloads));
+    shell.frames(10);
+    CHECK(showsSomewhere(*shell.application, "Downloads: "));
+    CHECK_FALSE(showsSomewhere(*shell.application, "Free on the console"));
+}
+
 TEST_CASE("downloads: no Download button for a live, nor without a downloads folder") {
     Shell shell;
     shell.youtube.servePlayableMedia();

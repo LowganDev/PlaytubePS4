@@ -298,6 +298,8 @@
   "downloads.no_space_toast": "「{0}」を保存する空き容量が本体にありません。",
   "downloads.mb": "{0} MB",
   "downloads.gb": "{0} GB",
+  "downloads.storage": "ダウンロード: {0} · 本体の空き容量: {1}",
+  "downloads.storage_taken": "ダウンロード: {0}",
   "downloads.options": "オプション",
   "downloads.play": "再生",
   "downloads.pause": "一時停止",

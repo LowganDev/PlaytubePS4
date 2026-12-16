@@ -33,6 +33,9 @@ std::string decimal(double value) {
 
 // "286 Mo", "1,4 Go"
 std::string sizeText(long long bytes) {
+    if (bytes <= 0) {
+        return ui::tr("downloads.mb", {"0"});
+    }
     const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
     if (mb >= 1024) {
         return ui::tr("downloads.gb", {decimal(mb / 1024.0)});
@@ -92,6 +95,8 @@ public:
         setStart(bar->currentTab());
         bindTabKeys(*this, session_, Tab::Downloads);
         messages_ = column_->add<ui::Box>(ui::Axis::Column);
+        storage_ = column_->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
+        storage_->color = ui::theme().textSecondary;
         grid_ = addVideoGrid(*column_);
         auto source = std::make_unique<DownloadsSource>(*this);
         source_ = source.get();
@@ -208,12 +213,28 @@ private:
             messages_->clearChildren();
         }
         emptyShown_ = empty;
+        refreshStorage();
         grid_->visible = !empty;
         grid_->reload();
         if (!first && !empty) {
             focusContent(grid_);  // the first download arrived while the tab was shown
         }
         markDirty();
+    }
+
+    // what the downloads take, and what is left on the console's disk (when the system tells it)
+    void refreshStorage() {
+        storage_->visible = session_.downloads().available();
+        if (!storage_->visible) {
+            return;
+        }
+        long long taken = 0;
+        for (const Download& d : source_->items) {
+            taken += d.bytes;
+        }
+        const long long free = session_.downloads().freeSpace ? session_.downloads().freeSpace() : 0;
+        storage_->setText(free > 0 ? ui::tr("downloads.storage", {sizeText(taken), sizeText(free)})
+                                   : ui::tr("downloads.storage_taken", {sizeText(taken)}));
     }
 
     void poll() {
@@ -227,6 +248,7 @@ private:
 
     ui::Box* column_ = nullptr;
     ui::Box* messages_ = nullptr;
+    ui::Label* storage_ = nullptr;
     ui::Grid* grid_ = nullptr;
     DownloadsSource* source_ = nullptr;
     unsigned generation_ = 0;

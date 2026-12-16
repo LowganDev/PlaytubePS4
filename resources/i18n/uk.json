@@ -310,6 +310,8 @@
   "downloads.no_space_toast": "Недостатньо місця на консолі для «{0}».",
   "downloads.mb": "{0} МБ",
   "downloads.gb": "{0} ГБ",
+  "downloads.storage": "Завантаження: {0} · Вільно на консолі: {1}",
+  "downloads.storage_taken": "Завантаження: {0}",
   "downloads.options": "Параметри",
   "downloads.play": "Дивитися",
   "downloads.pause": "Призупинити",

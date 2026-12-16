@@ -298,6 +298,8 @@
   "downloads.no_space_toast": "主機空間不足，無法儲存「{0}」。",
   "downloads.mb": "{0} MB",
   "downloads.gb": "{0} GB",
+  "downloads.storage": "下載內容：{0} · 主機可用空間：{1}",
+  "downloads.storage_taken": "下載內容：{0}",
   "downloads.options": "選項",
   "downloads.play": "播放",
   "downloads.pause": "暫停",

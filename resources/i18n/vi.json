@@ -298,6 +298,8 @@
   "downloads.no_space_toast": "Không đủ dung lượng trên máy cho \"{0}\".",
   "downloads.mb": "{0} MB",
   "downloads.gb": "{0} GB",
+  "downloads.storage": "Nội dung tải xuống: {0} · Còn trống trên máy: {1}",
+  "downloads.storage_taken": "Nội dung tải xuống: {0}",
   "downloads.options": "Tùy chọn",
   "downloads.play": "Phát",
   "downloads.pause": "Tạm dừng",
