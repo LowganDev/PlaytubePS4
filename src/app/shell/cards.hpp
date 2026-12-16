@@ -65,6 +65,9 @@ public:
     explicit VideoCard(bool channelButton = true, bool compact = false, std::string optionsLabel = {});
     ~VideoCard() override;
     void show(const youtube::Video& video);
+    // A group of downloads in place of a video: its first three videos' pictures and a folder mark in four squares,
+    // its name, and `meta` under it ("3 vidéos · 1,2 Go"). △ is then always onQueue.
+    void showGroup(const std::string& name, const std::vector<std::string>& pictures, const std::string& meta);
     // the line under the channel, in place of the views and the date (a download's progress)
     void setMeta(const std::string& text);
     // A dialog opened from this card (its options): the card keeps its focused look while the dialog has the
@@ -83,11 +86,14 @@ private:
     void refreshWatched() const;
     void askBranding(const youtube::Video& video);
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);  // DeArrow's answers come after a card may be gone
+    bool group_ = false;      // it shows a group of downloads (showGroup)
     bool queueable_ = false;  // a video (not a live, a playlist or a channel): △ queues it
     std::string videoId_;     // a watchable video's id: its bar follows Playtube's progress
     int youtubePercent_ = -1;
     mutable int watchedPercent_ = -2;
     ui::ImageView* image_;
+    ui::Box* squares_;                // a group's four squares, over the picture
+    ui::ImageView* squareImages_[3];  // its first three videos
     WatchedBar* watched_;
     ui::Label* badge_;
     ui::Label* title_;

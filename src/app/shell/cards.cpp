@@ -144,6 +144,34 @@ void WatchedBar::draw(NVGcontext* vg) const {
     nvgFill(vg);
 }
 
+namespace {
+
+constexpr float kSquareGap = 4;  // between a group's four squares
+
+// The fourth square of a group's card: a folder, as the mark of a group.
+class FolderMark : public ui::View {
+public:
+    void draw(NVGcontext* vg) const override {
+        nvgBeginPath(vg);
+        nvgRoundedRectVarying(vg, 0, 0, frame.width, frame.height, 0, 0, ui::theme().radius, 0);  // the card's corner
+        nvgFillColor(vg, ui::nvgColor(ui::theme().surfaceRaised));
+        nvgFill(vg);
+        // the folder: 40 % of the square's height, its tab on the left
+        const float h = std::round(frame.height * 0.4f);
+        const float w = std::round(h * 1.3f);
+        const float x = std::round((frame.width - w) / 2);
+        const float y = std::round((frame.height - h) / 2);
+        const float tab = std::round(h * 0.16f);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, w * 0.45f, tab * 2, tab * 0.6f);
+        nvgRoundedRect(vg, x, y + tab, w, h - tab, tab * 0.6f);
+        nvgFillColor(vg, ui::nvgColor(ui::theme().textSecondary));
+        nvgFill(vg);
+    }
+};
+
+}  // namespace
+
 VideoCard::VideoCard(bool channelButton, bool compact, std::string optionsLabel) : ui::Box(ui::Axis::Column) {
     focusable = true;
     drawsOwnFocus = true;
@@ -157,6 +185,37 @@ VideoCard::VideoCard(bool channelButton, bool compact, std::string optionsLabel)
     image_ = picture->add<ui::ImageView>();
     image_->width = ui::SizeSpec::fill();
     image_->height = ui::SizeSpec::fill();
+    squares_ = picture->add<ui::Box>(ui::Axis::Column);
+    squares_->width = ui::SizeSpec::fill();
+    squares_->height = ui::SizeSpec::fill();
+    squares_->gap = kSquareGap;
+    squares_->background = ui::theme().background;
+    squares_->cornerRadius = ui::theme().radius;
+    squares_->visible = false;
+    const float squareWidth = std::floor((imageWidth(compact) - kSquareGap) / 2);
+    const float squareHeight = std::floor((imageHeight(compact) - kSquareGap) / 2);
+    for (int line = 0; line < 2; ++line) {
+        auto* row = squares_->add<ui::Box>(ui::Axis::Row);
+        row->gap = kSquareGap;
+        for (int column = 0; column < 2; ++column) {
+            const int index = line * 2 + column;
+            ui::View* square = nullptr;
+            if (index < 3) {
+                squareImages_[index] = row->add<ui::ImageView>();
+                // the three round the card's corner they stand in
+                squareImages_[index]->corners = index == 0   ? ui::ImageView::TopLeft
+                                                : index == 1 ? ui::ImageView::TopRight
+                                                             : ui::ImageView::BottomLeft;
+                squareImages_[index]->placeholder = ui::theme().surfaceRaised;
+                square = squareImages_[index];
+            } else {
+                square = row->add<FolderMark>();
+            }
+            // the last column and line take what the halves left (an odd size)
+            square->width = ui::SizeSpec::fixed(column == 0 ? squareWidth : imageWidth(compact) - kSquareGap - squareWidth);
+            square->height = ui::SizeSpec::fixed(line == 0 ? squareHeight : imageHeight(compact) - kSquareGap - squareHeight);
+        }
+    }
     watched_ = picture->add<WatchedBar>();
     badge_ = picture->add<ui::Label>("", ui::FontStyle{ui::theme().fontSmall, ui::FontWeight::SemiBold});
     badge_->padding = {2, 8, 2, 8};
@@ -191,12 +250,15 @@ VideoCard::VideoCard(bool channelButton, bool compact, std::string optionsLabel)
         },
         [this] { return queueable_; });
     if (channelButton) {
-        bind(platform::Action::Context, ui::tr("video.channel"), [this] {
-            if (onChannel) {
-                onChannel();
-            }
-            return true;
-        });
+        bind(
+            platform::Action::Context, ui::tr("video.channel"),
+            [this] {
+                if (onChannel) {
+                    onChannel();
+                }
+                return true;
+            },
+            [this] { return !group_; });  // a group has no channel
     }
 }
 
@@ -213,11 +275,36 @@ void VideoCard::setMeta(const std::string& text) {
     }
 }
 
-void VideoCard::show(const youtube::Video& video) {
-    if (video.id != videoId_ && keepLook_) {  // another video in this card (a list reloaded): no dialog of its own
+void VideoCard::showGroup(const std::string& name, const std::vector<std::string>& pictures, const std::string& meta) {
+    if (!(group_ && title_->text() == core::withoutEmoji(name)) && keepLook_) {  // another card's content now
         keepLook_ = false;
         focus_ = 0;
     }
+    group_ = true;
+    squares_->visible = true;
+    image_->visible = false;
+    for (std::size_t i = 0; i < 3; ++i) {
+        squareImages_[i]->setUrl(i < pictures.size() ? pictures[i] : std::string());
+    }
+    title_->setText(core::withoutEmoji(name));
+    channel_->visible = false;
+    meta_->setText(meta);
+    badge_->visible = false;
+    queueable_ = true;
+    videoId_.clear();
+    youtubePercent_ = -1;
+    refreshWatched();
+    markDirty();
+}
+
+void VideoCard::show(const youtube::Video& video) {
+    if ((video.id != videoId_ || group_) && keepLook_) {  // another video in this card (a list reloaded): no dialog of its own
+        keepLook_ = false;
+        focus_ = 0;
+    }
+    group_ = false;
+    squares_->visible = false;
+    image_->visible = true;
     image_->setUrl(video.thumbnail);
     title_->setText(core::withoutEmoji(video.title));
     // a playlist: its owner (or "Playlist"), when it was updated, its size in the corner

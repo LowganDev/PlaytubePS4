@@ -1,0 +1,11 @@
+{"version":1,"downloads":[
+{"id":"grpAAAAAAA1","title":"Lofi pour travailler, une heure","channel":"Lofi Girl","duration":"1:02:10","seconds":3730,"state":"done","height":1080,"separateAudio":true,"total":734003200,"added":1000,"group":"Musique"},
+{"id":"grpAAAAAAA2","title":"Piano calme sous la pluie","channel":"Lofi Girl","duration":"48:02","seconds":2882,"state":"done","height":1080,"separateAudio":true,"total":524288000,"added":1100,"group":"Musique"},
+{"id":"grpAAAAAAA3","title":"Jazz du dimanche matin","channel":"Chaîne 2","duration":"35:40","seconds":2140,"state":"done","height":720,"separateAudio":true,"total":262144000,"added":1200,"group":"Musique"},
+{"id":"grpAAAAAAA4","title":"Guitare au coin du feu","channel":"Chaîne 3","duration":"27:15","seconds":1635,"state":"done","height":1080,"separateAudio":true,"total":314572800,"added":1300,"group":"Musique"},
+{"id":"grpBBBBBBB1","title":"Leçon 1 : la main droite","channel":"Chaîne 4","duration":"12:30","seconds":750,"state":"done","height":1080,"separateAudio":true,"total":157286400,"added":1400,"group":"Cours de piano"},
+{"id":"grpBBBBBBB2","title":"Leçon 2 : les accords","channel":"Chaîne 4","duration":"14:05","seconds":845,"state":"done","height":1080,"separateAudio":true,"total":178257920,"added":1500,"group":"Cours de piano"},
+{"id":"grpCCCCCCC1","title":"Le tour du lac à vélo","channel":"Chaîne 2","duration":"18:44","seconds":1124,"state":"done","height":1080,"separateAudio":true,"total":209715200,"added":1600},
+{"id":"grpCCCCCCC2","title":"Recette : la tarte aux pommes","channel":"Chaîne 3","duration":"9:12","seconds":552,"state":"paused","height":1080,"separateAudio":true,"total":104857600,"added":1700},
+{"id":"grpCCCCCCC3","title":"Réparer une chambre à air","channel":"Chaîne 2","duration":"6:31","seconds":391,"state":"done","height":720,"separateAudio":true,"total":52428800,"added":1800}
+]}

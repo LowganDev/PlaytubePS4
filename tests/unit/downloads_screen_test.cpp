@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 #include <string>
 #include <vector>
@@ -229,4 +230,214 @@ TEST_CASE("downloads: the message at a download's end shows the title without it
           "Not enough space on the console for \xE2\x80\x9CL'univers en expansion - Science et Vie TV\xE2\x80\x9D.");
     d.error = core::ErrorKind::Blocked;
     CHECK(app::downloadEndedText(d).find("\xF0\x9F\xAA\x90") == std::string::npos);
+}
+
+namespace {
+
+// four finished downloads: A and B in "Musique", D in "Cours", C in no group (D the newest)
+void seedGroups(Shell& shell) {
+    const std::string folder = shell.dir.path + "/downloads";
+    std::filesystem::create_directories(folder);
+    std::ofstream(folder + "/downloads.json")
+        << R"({"version":1,"downloads":[)"
+        << R"({"id":"aaaaaaaaaaa","title":"Alpha","channel":"Lofi Girl","state":"done","bytes":1048576,"added":1,"group":"Musique"},)"
+        << R"({"id":"bbbbbbbbbbb","title":"Bravo","channel":"Lofi Girl","state":"done","bytes":2097152,"added":2,"group":"Musique"},)"
+        << R"({"id":"ccccccccccc","title":"Charlie","channel":"Chaîne 2","state":"done","bytes":1048576,"added":3},)"
+        << R"({"id":"ddddddddddd","title":"Delta","channel":"Chaîne 3","state":"done","bytes":1048576,"added":4,"group":"Cours"}]})";
+    const std::pair<const char*, std::size_t> files[] = {
+        {"aaaaaaaaaaa", 1048576}, {"bbbbbbbbbbb", 2097152}, {"ccccccccccc", 1048576}, {"ddddddddddd", 1048576}};
+    for (const auto& file : files) {
+        std::filesystem::create_directories(folder + "/" + file.first);
+        std::ofstream(folder + "/" + file.first + "/video.mp4") << std::string(file.second, 'v');
+    }
+    shell.session.setDownloadsFolder(folder);
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Downloads));
+    shell.frames(10);
+}
+
+// the card that shows `title`, focused
+app::VideoCard* focusCard(Shell& shell, const std::string& title) {
+    std::vector<app::VideoCard*> cards;
+    findViews<app::VideoCard>(*shell.application->top(), cards);
+    for (app::VideoCard* card : cards) {
+        std::vector<std::string> all;
+        texts(*card, all);
+        for (const std::string& text : all) {
+            if (text == title && shell.application->focus().focus(card)) {
+                return card;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// what the keyboard opened by the last press gets typed, then confirmed
+void typeInEditor(Shell& shell, const std::string& text) {
+    shell.frames(3);
+    REQUIRE(shell.application->hasModal());
+    Event event;
+    event.type = Event::Type::Text;
+    event.text = text;
+    shell.application->handle(event);
+    shell.press(Action::Confirm);
+    shell.frames(5);
+}
+
+}  // namespace
+
+TEST_CASE("downloads: the groups come first as cards; one opens on its videos, and Back returns to the tab") {
+    Shell shell;
+    seedGroups(shell);
+    CHECK(shows(*shell.application, "Cours"));
+    CHECK(shows(*shell.application, "Musique"));
+    CHECK(shows(*shell.application, "2 videos · 3.0 MB"));
+    CHECK(shows(*shell.application, "1 video · 1.0 MB"));
+    CHECK(shows(*shell.application, "Charlie"));
+    CHECK_FALSE(shows(*shell.application, "Alpha"));  // inside its group
+    CHECK(showsSomewhere(*shell.application, "Downloads: 5.0 MB"));  // everything, the groups' videos too
+    REQUIRE(focusCard(shell, "Musique") != nullptr);
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    CHECK(shows(*shell.application, "Group: Musique"));
+    CHECK(shows(*shell.application, "2 videos · 3.0 MB"));
+    CHECK(shows(*shell.application, "Alpha"));
+    CHECK(shows(*shell.application, "Bravo"));
+    CHECK_FALSE(shows(*shell.application, "Charlie"));
+    REQUIRE(dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr);
+    shell.press(Action::Back);
+    shell.frames(10);
+    CHECK_FALSE(shows(*shell.application, "Group: Musique"));
+    CHECK(shows(*shell.application, "Charlie"));
+}
+
+TEST_CASE("downloads: a video goes into a new group or one that exists, moves to another, comes out") {
+    Shell shell;
+    seedGroups(shell);
+    app::Downloads& downloads = shell.session.downloads();
+    REQUIRE(focusCard(shell, "Charlie") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    CHECK_FALSE(shows(*shell.application, "Remove from the group"));
+    pressAnywhere(shell, "Add to a group");
+    shell.frames(3);
+    CHECK(shows(*shell.application, "Cours"));
+    pressAnywhere(shell, "New group");
+    typeInEditor(shell, "  Voyages ");
+    CHECK(downloads.find("ccccccccccc")->group == "Voyages");
+    shell.frames(40);
+    CHECK(shows(*shell.application, "Voyages"));
+    CHECK_FALSE(shows(*shell.application, "Charlie"));
+
+    // inside a group: to another one, or out of it; the emptied group's screen closes
+    REQUIRE(focusCard(shell, "Musique") != nullptr);
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    REQUIRE(focusCard(shell, "Bravo") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    CHECK_FALSE(shows(*shell.application, "Add to a group"));
+    pressAnywhere(shell, "Move to another group");
+    shell.frames(3);
+    CHECK_FALSE(findPressable(shell.application->root(), "Musique") != nullptr);  // not the one it is in
+    pressAnywhere(shell, "Cours");
+    shell.frames(5);
+    CHECK(downloads.find("bbbbbbbbbbb")->group == "Cours");
+    CHECK_FALSE(shows(*shell.application, "Bravo"));
+    CHECK(shows(*shell.application, "Alpha"));
+    REQUIRE(focusCard(shell, "Alpha") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    pressAnywhere(shell, "Remove from the group");
+    shell.frames(10);
+    CHECK(downloads.find("aaaaaaaaaaa")->group.empty());
+    CHECK_FALSE(shows(*shell.application, "Group: Musique"));  // back on the tab
+    CHECK(shows(*shell.application, "Alpha"));
+    CHECK(shows(*shell.application, "Voyages"));
+}
+
+TEST_CASE("downloads: a group is renamed, not to another group's name; deleted, its videos stay") {
+    Shell shell;
+    seedGroups(shell);
+    app::Downloads& downloads = shell.session.downloads();
+    REQUIRE(downloads.setGroup("ccccccccccc", "Cour"));
+    shell.frames(40);
+    REQUIRE(focusCard(shell, "Cour") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    pressAnywhere(shell, "Rename");
+    typeInEditor(shell, "s");  // "Cours": taken
+    CHECK(downloads.find("ccccccccccc")->group == "Cour");
+    REQUIRE(focusCard(shell, "Cour") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    pressAnywhere(shell, "Rename");
+    typeInEditor(shell, " de piano");
+    CHECK(downloads.find("ccccccccccc")->group == "Cour de piano");
+    shell.frames(40);
+    CHECK(shows(*shell.application, "Cour de piano"));
+
+    REQUIRE(focusCard(shell, "Musique") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    pressAnywhere(shell, "Delete the group");
+    shell.frames(3);
+    CHECK(shows(*shell.application, "Its videos stay in the downloads."));
+    pressAnywhere(shell, "Delete the group");
+    shell.frames(10);
+    CHECK(downloads.find("aaaaaaaaaaa").has_value());
+    CHECK(downloads.find("aaaaaaaaaaa")->group.empty());
+    CHECK(downloads.find("bbbbbbbbbbb")->group.empty());
+    CHECK(shows(*shell.application, "Alpha"));
+    CHECK(shows(*shell.application, "Bravo"));
+    CHECK_FALSE(shows(*shell.application, "Musique"));
+}
+
+TEST_CASE("downloads: the search lists the downloads of every group whose title or channel holds the text") {
+    Shell shell;
+    seedGroups(shell);
+    REQUIRE(focusCard(shell, "Charlie") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    pressAnywhere(shell, "Search the downloads");
+    typeInEditor(shell, "LOFI");
+    CHECK(shows(*shell.application, "Results for “LOFI”"));
+    CHECK(shows(*shell.application, "Alpha"));
+    CHECK(shows(*shell.application, "Bravo"));
+    CHECK_FALSE(shows(*shell.application, "Charlie"));
+    CHECK_FALSE(shows(*shell.application, "Musique"));  // the videos, not their groups
+    shell.press(Action::Back);
+    shell.frames(10);
+    CHECK(shows(*shell.application, "Charlie"));
+
+    // from a group's card too; nothing found: said
+    REQUIRE(focusCard(shell, "Cours") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    pressAnywhere(shell, "Search the downloads");
+    typeInEditor(shell, "zzz");
+    CHECK(shows(*shell.application, "Results for “zzz”"));
+    CHECK(shows(*shell.application, "No download matches."));
+    shell.frames(40);  // it stays, with nothing to show from the start
+    CHECK(shows(*shell.application, "Results for “zzz”"));
+    shell.press(Action::Back);
+    shell.frames(10);
+    CHECK(shows(*shell.application, "Cours"));
+
+    // the only result deleted: the results close, back on the tab
+    REQUIRE(focusCard(shell, "Cours") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    pressAnywhere(shell, "Search the downloads");
+    typeInEditor(shell, "charlie");
+    REQUIRE(focusCard(shell, "Charlie") != nullptr);
+    shell.press(Action::Options);
+    shell.frames(3);
+    pressAnywhere(shell, "Delete");
+    shell.frames(3);
+    pressAnywhere(shell, "Delete");
+    shell.frames(10);
+    CHECK_FALSE(shell.session.downloads().find("ccccccccccc").has_value());
+    CHECK_FALSE(shows(*shell.application, "Results for “charlie”"));
+    CHECK(shows(*shell.application, "Cours"));
+    CHECK_FALSE(shows(*shell.application, "Charlie"));
 }

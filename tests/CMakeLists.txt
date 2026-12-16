@@ -50,6 +50,13 @@ add_test(NAME ui_signed
         ${CMAKE_CURRENT_SOURCE_DIR}/ui/references/signed ${CMAKE_BINARY_DIR}/ui-out/signed)
 set_tests_properties(ui_signed PROPERTIES TIMEOUT 180)
 
+# the Downloads tab with groups (tests/ui/groups.downloads: downloads it starts with)
+add_test(NAME ui_groups
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_shell.sh $<TARGET_FILE:playtube> $<TARGET_FILE:playtube_imgdiff>
+        $<TARGET_FILE:fake_youtube> ${CMAKE_CURRENT_SOURCE_DIR}/ui/groups.script
+        ${CMAKE_CURRENT_SOURCE_DIR}/ui/references/groups ${CMAKE_BINARY_DIR}/ui-out/groups)
+set_tests_properties(ui_groups PROPERTIES TIMEOUT 180)
+
 # the player on the test clip served by the fake (tests/ui/player.fake: --playable)
 add_test(NAME ui_player
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_shell.sh $<TARGET_FILE:playtube> $<TARGET_FILE:playtube_imgdiff>

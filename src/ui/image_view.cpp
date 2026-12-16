@@ -64,12 +64,28 @@ void ImageView::layout(TextMetrics& metrics) {
 
 bool ImageView::coversFrame() const { return texture_ && texture_->opaque && fit == Fit::Cover && alpha_ >= 1; }
 
+namespace {
+
+// the frame's path, `radius` on the corners asked for
+void roundedPath(NVGcontext* vg, float x, float y, float w, float h, float radius, unsigned corners) {
+    if (corners == ImageView::AllCorners) {
+        nvgRoundedRect(vg, x, y, w, h, radius);
+        return;
+    }
+    nvgRoundedRectVarying(vg, x, y, w, h, (corners & ImageView::TopLeft) != 0 ? radius : 0,
+                          (corners & ImageView::TopRight) != 0 ? radius : 0,
+                          (corners & ImageView::BottomRight) != 0 ? radius : 0,
+                          (corners & ImageView::BottomLeft) != 0 ? radius : 0);
+}
+
+}  // namespace
+
 void ImageView::draw(NVGcontext* vg) const {
     // an opaque picture covering the frame hides the placeholder entirely: not drawing it saves a full fill
     const bool covered = coversFrame();
     if (!covered) {
         nvgBeginPath(vg);
-        nvgRoundedRect(vg, 0, 0, frame.width, frame.height, cornerRadius);
+        roundedPath(vg, 0, 0, frame.width, frame.height, cornerRadius, corners);
         nvgFillColor(vg, nvgColor(placeholder));
         nvgFill(vg);
     }
@@ -99,9 +115,9 @@ void ImageView::draw(NVGcontext* vg) const {
         const NVGpaint paint = nvgImagePattern(vg, ox, oy, pw, ph, 0, texture_->id, alpha_);
         nvgBeginPath(vg);
         if (fit == Fit::Cover) {
-            nvgRoundedRect(vg, 0, 0, frame.width, frame.height, cornerRadius);
+            roundedPath(vg, 0, 0, frame.width, frame.height, cornerRadius, corners);
         } else {
-            nvgRoundedRect(vg, ox, oy, pw, ph, cornerRadius);
+            roundedPath(vg, ox, oy, pw, ph, cornerRadius, corners);
         }
         nvgFillPaint(vg, paint);
         nvgFill(vg);
