@@ -130,9 +130,9 @@ public:
             heading->width = ui::SizeSpec::fill();
             heading->maxLines = 1;
         }
-        messages_ = column_->add<ui::Box>(ui::Axis::Column);
         storage_ = column_->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
         storage_->color = ui::theme().textSecondary;
+        messages_ = column_->add<ui::Box>(ui::Axis::Column);
         grid_ = addVideoGrid(*column_);
         auto source = std::make_unique<DownloadsSource>(*this);
         source_ = source.get();

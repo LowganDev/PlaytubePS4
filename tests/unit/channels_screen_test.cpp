@@ -64,6 +64,7 @@ TEST_CASE("channels signed out: the channels followed on the console, or the inv
     REQUIRE(shell.session.library().follow(followed));
     open(shell, app::Tab::Channels);
     CHECK(shows(*shell.application, "Lofi Girl"));
+    CHECK(shows(*shell.application, "L"));  // no picture of it on the console: its initial in the circle
     CHECK(shell.youtube.requestsTo("/youtubei/v1/browse").empty());  // the console's own list: no one is asked
     shell.press(Action::Confirm);
     shell.frames(10);

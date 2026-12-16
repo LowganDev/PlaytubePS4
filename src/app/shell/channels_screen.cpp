@@ -43,13 +43,21 @@ public:
         crossAlign = ui::CrossAlign::Center;
         gap = ui::theme().spacingS;
         padding = {ui::theme().spacingM, 0, 0, 0};
-        picture_ = add<ui::ImageView>();
-        picture_->width = ui::SizeSpec::fixed(kPicture);
-        picture_->height = ui::SizeSpec::fixed(kPicture);
+        auto* round = add<ui::Stack>();
+        round->width = ui::SizeSpec::fixed(kPicture);
+        round->height = ui::SizeSpec::fixed(kPicture);
+        round->horizontal = ui::CrossAlign::Center;
+        round->vertical = ui::CrossAlign::Center;
+        round->margin = {0, 0, ui::theme().spacingS, 0};
+        picture_ = round->add<ui::ImageView>();
+        picture_->width = ui::SizeSpec::fill();
+        picture_->height = ui::SizeSpec::fill();
         picture_->cornerRadius = kPicture / 2;
         picture_->clip = true;
         picture_->background = ui::theme().surface;
-        picture_->margin = {0, 0, ui::theme().spacingS, 0};
+        // a channel followed on the console has no picture: its initial in the circle
+        initial_ = round->add<ui::Label>("", ui::FontStyle{72, ui::FontWeight::SemiBold});
+        initial_->color = ui::theme().textSecondary;
         name_ = add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::SemiBold});
         name_->width = ui::SizeSpec::fixed(kCardWidth - 2 * ui::theme().spacingS);
         name_->align = ui::TextAlign::Center;
@@ -67,6 +75,8 @@ public:
 
     void show(const youtube::Channel& channel) {
         picture_->setUrl(channel.avatar);
+        initial_->setText(channel.avatar.empty() ? initialOf(core::withoutEmoji(channel.name)) : std::string());
+        initial_->visible = channel.avatar.empty();
         name_->setText(core::withoutEmoji(channel.name.empty() ? channel.id : channel.name));
         subscribers_->setText(channel.subscribersText);
     }
@@ -106,6 +116,7 @@ private:
     }
     bool focused_ = false;
     ui::ImageView* picture_;
+    ui::Label* initial_;
     ui::Label* name_;
     ui::Label* subscribers_;
 };
