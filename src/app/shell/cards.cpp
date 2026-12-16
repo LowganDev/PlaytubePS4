@@ -157,11 +157,11 @@ public:
         nvgFillColor(vg, ui::nvgColor(ui::theme().surfaceRaised));
         nvgFill(vg);
         // the folder: 40 % of the square's height, its tab on the left
-        const float h = std::round(frame.height * 0.4f);
-        const float w = std::round(h * 1.3f);
-        const float x = std::round((frame.width - w) / 2);
-        const float y = std::round((frame.height - h) / 2);
-        const float tab = std::round(h * 0.16f);
+        const float h = std::roundf(frame.height * 0.4f);
+        const float w = std::roundf(h * 1.3f);
+        const float x = std::roundf((frame.width - w) / 2);
+        const float y = std::roundf((frame.height - h) / 2);
+        const float tab = std::roundf(h * 0.16f);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, w * 0.45f, tab * 2, tab * 0.6f);
         nvgRoundedRect(vg, x, y + tab, w, h - tab, tab * 0.6f);
@@ -192,8 +192,8 @@ VideoCard::VideoCard(bool channelButton, bool compact, std::string optionsLabel)
     squares_->background = ui::theme().background;
     squares_->cornerRadius = ui::theme().radius;
     squares_->visible = false;
-    const float squareWidth = std::floor((imageWidth(compact) - kSquareGap) / 2);
-    const float squareHeight = std::floor((imageHeight(compact) - kSquareGap) / 2);
+    const float squareWidth = static_cast<float>(static_cast<int>((imageWidth(compact) - kSquareGap) / 2));
+    const float squareHeight = static_cast<float>(static_cast<int>((imageHeight(compact) - kSquareGap) / 2));
     for (int line = 0; line < 2; ++line) {
         auto* row = squares_->add<ui::Box>(ui::Axis::Row);
         row->gap = kSquareGap;

@@ -88,7 +88,7 @@ public:
             return;
         }
         const float ring = ui::theme().focusRingWidth;
-        const float cx = std::round(frame.width / 2);
+        const float cx = std::roundf(frame.width / 2);
         const float cy = padding.top + kPicture / 2;
         nvgBeginPath(vg);
         nvgCircle(vg, cx, cy, kPicture / 2 + ring / 2 + 3);
