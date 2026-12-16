@@ -10,6 +10,7 @@
 #include "app/app.hpp"
 #include "core/boot_trace.hpp"
 #include "core/signals.hpp"
+#include "core/thread_number.hpp"
 
 namespace {
 
@@ -42,6 +43,13 @@ int main(int argc, char** argv) {
     playtube::core::bootMark("main");
     playtube::core::ignoreBrokenPipes();
     playtube::core::recordCrashes();
+#ifdef PLAYTUBE_GUARD_RACE
+    // diagnostic build: a second thread waits for another's first initialization of a static (issues #14, #19);
+    // boot.txt ends on "guard race" when that aborts the app
+    playtube::core::bootMark("guard race");
+    playtube::core::bootMark("guard race survived", playtube::core::raceOnSlowStatic(std::chrono::milliseconds(300),
+                                                                                    std::chrono::milliseconds(50)));
+#endif
     playtube::app::Options options;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];

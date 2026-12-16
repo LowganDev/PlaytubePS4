@@ -19,6 +19,10 @@ option(PLAYTUBE_DEV "Development app (PLTB00001, folder PlaytubeDev) installed b
 # Diagnostic builds only (never a release): the app closes by itself a second after its first frame, so that a
 # script can start it again and again (to look for a crash that shows once in many starts).
 option(PLAYTUBE_START_LOOP "Diagnostic: close a second after the first frame" OFF)
+option(PLAYTUBE_GUARD_RACE "Diagnostic: at start, two threads on the first initialization of the same static" OFF)
+if(PLAYTUBE_GUARD_RACE)
+    add_compile_definitions(PLAYTUBE_GUARD_RACE=1)
+endif()
 if(PLAYTUBE_START_LOOP)
     add_compile_definitions(PLAYTUBE_START_LOOP=1)
 endif()
@@ -71,6 +75,7 @@ add_library(playtube_base STATIC
     src/core/signals.cpp
     src/core/crash_log.cpp
     src/core/strings.cpp
+    src/core/thread_number.cpp
     src/core/task.cpp
     src/core/utf.cpp
 )
@@ -249,6 +254,9 @@ if(PLATFORM_PS4)
     # every socket()/socketpair() call of the executable (curl included) goes through socket_ps4.cpp, every
     # getaddrinfo() call (FFmpeg's included) through resolver_ps4.cpp
     target_link_options(playtube PRIVATE --wrap=socket --wrap=socketpair --wrap=getaddrinfo)
+    # libc++abi's syscall(SYS_gettid) gets each thread's own number (syscall_ps4.cpp: issues #14 and #19)
+    target_sources(playtube PRIVATE src/platform/ps4/syscall_ps4.cpp)
+    target_link_options(playtube PRIVATE --wrap=syscall)
     include(cmake/ps4_pkg.cmake)
     playtube_add_ps4_pkg(playtube)
 endif()
