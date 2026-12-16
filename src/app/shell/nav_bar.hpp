@@ -9,7 +9,7 @@
 
 namespace playtube::app {
 
-enum class Tab { Home, Search, Subscriptions, Library, Downloads, Settings };
+enum class Tab { Home, Search, Subscriptions, Channels, Library, Downloads, Settings };
 
 // A tab of the navigation bar: focused, it fills with the accent; the current tab is underlined with it.
 class NavTab : public ui::Box {
@@ -19,6 +19,7 @@ public:
     std::function<bool()> badge;
     void onFocusChanged(bool focused) override;
     void onThemeChanged() override;
+    void setCompact();  // less room on its sides (a crowded bar)
     void draw(NVGcontext* vg) const override;
 
 private:
@@ -47,6 +48,8 @@ private:
 
 // The top line of the tab screens: the logo, then the four tabs, the clock, the settings' gear and the account. ✕ on a tab replaces the screen stack with that
 // tab's screen.
+class ClockLabel;
+
 class NavBar : public ui::Box {
 public:
     NavBar(AppSession& session, Tab current);
@@ -55,9 +58,17 @@ public:
     // coming into the bar (Up from the content), the focus lands on the current tab
     ui::View* focusEntry() override { return current_ != nullptr ? current_ : ui::Box::focusEntry(); }
 
+protected:
+    // When the line is too long for the screen (a language's long tab names, "Se connecter"), it makes room
+    // step by step: the clock loses its date, the tabs stand closer, then the clock goes.
+    void layout(ui::TextMetrics& metrics) override;
+
 private:
     Tab tab_;
     ui::View* current_ = nullptr;
+    ClockLabel* clock_ = nullptr;
+    ui::View* spacer_ = nullptr;
+    int roomStep_ = 0;  // how many of those steps were taken
 };
 
 // The header's date and time ("Vendredi 16 · 21:45"); every one shown is set again when the minute changes.
@@ -66,11 +77,13 @@ public:
     explicit ClockLabel(const AppSession& session);
     ~ClockLabel() override;
     void refresh();
+    void setShowsDate(bool shows);  // false: the time alone ("21:45")
     // once per frame from the app's loop: when the minute changed, every clock shown takes the new time
     static void tick(const AppSession& session);
 
 private:
     const AppSession& session_;
+    bool showsDate_ = true;
 };
 
 // The tab's screen replaces the whole stack.

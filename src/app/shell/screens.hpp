@@ -22,6 +22,7 @@ std::unique_ptr<ui::Screen> makeSearch(AppSession& session);
 
 // Abonnements: the subscriptions feed (signed in).
 std::unique_ptr<ui::Screen> makeSubscriptions(AppSession& session);
+std::unique_ptr<ui::Screen> makeChannels(AppSession& session);
 // Bibliothèque: history and "watch later" (signed in).
 std::unique_ptr<ui::Screen> makeLibrary(AppSession& session);
 // Téléchargements: the videos kept on the console, with how far each got.

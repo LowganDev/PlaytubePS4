@@ -13,6 +13,11 @@ press Up
 press Right
 press Confirm
 wait 15
+screenshot signed_channels
+press Up
+press Right
+press Confirm
+wait 15
 screenshot signed_library
 press Down
 press Down

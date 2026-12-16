@@ -41,6 +41,12 @@ NavTab::NavTab(std::string text, bool current, std::function<void()> onPress)
     refresh();
 }
 
+void NavTab::setCompact() {
+    padding.left = ui::theme().spacingS;
+    padding.right = ui::theme().spacingS;
+    markDirty();
+}
+
 void NavTab::onFocusChanged(bool focused) {
     focused_ = focused;
     refresh();
@@ -81,10 +87,12 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
     addChild(makeLogo());
     auto* spacer = add<ui::View>();
     spacer->width = ui::SizeSpec::fixed(ui::theme().spacingL);
+    spacer_ = spacer;
     AppSession* shared = &session;
     const std::pair<Tab, const char*> tabs[] = {{Tab::Home, "shell.tab.home"},
                                                 {Tab::Search, "shell.tab.search"},
                                                 {Tab::Subscriptions, "shell.tab.subscriptions"},
+                                                {Tab::Channels, "shell.tab.channels"},
                                                 {Tab::Library, "shell.tab.library"},
                                                 {Tab::Downloads, "shell.tab.downloads"}};
     for (const auto& tab : tabs) {
@@ -104,6 +112,7 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
     rest->width = ui::SizeSpec::fill();
     auto* clock = add<ClockLabel>(session);
     clock->margin = {0, ui::theme().spacingL, 0, 0};
+    clock_ = clock;
     std::function<void()> settings;
     if (current != Tab::Settings) {
         settings = [shared] { openTab(*shared, Tab::Settings); };
@@ -121,6 +130,27 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
             openSignIn(*shared, [shared, current] { openTab(*shared, current); });
         });
     }
+}
+
+void NavBar::layout(ui::TextMetrics& metrics) {
+    const auto tooLong = [&] { return ui::Box::measure({100000.0f, frame.height}, metrics).width > frame.width + 0.5f; };
+    while (roomStep_ < 3 && tooLong()) {
+        ++roomStep_;
+        if (roomStep_ == 1) {
+            clock_->setShowsDate(false);
+        } else if (roomStep_ == 2) {
+            spacer_->width = ui::SizeSpec::fixed(ui::theme().spacingS);
+            gap = 0;
+            for (const auto& child : children()) {
+                if (auto* tab = dynamic_cast<NavTab*>(child.get())) {
+                    tab->setCompact();
+                }
+            }
+        } else {
+            clock_->visible = false;
+        }
+    }
+    ui::Box::layout(metrics);
 }
 
 SettingsGear::SettingsGear(bool current, std::function<void()> onPress) : current_(current) {
@@ -193,9 +223,9 @@ void openTab(AppSession& session, Tab tab) {
 }
 
 void bindTabKeys(ui::View& screen, AppSession& session, Tab current) {
-    static constexpr Tab kOrder[] = {Tab::Home,    Tab::Search,    Tab::Subscriptions,
+    static constexpr Tab kOrder[] = {Tab::Home,    Tab::Search,    Tab::Subscriptions, Tab::Channels,
                                      Tab::Library, Tab::Downloads, Tab::Settings};
-    static constexpr int kCount = 6;
+    static constexpr int kCount = 7;
     int index = 0;
     for (int i = 0; i < kCount; ++i) {
         if (kOrder[i] == current) {
@@ -235,9 +265,17 @@ ClockLabel::~ClockLabel() {
     all.erase(std::remove(all.begin(), all.end(), this), all.end());
 }
 
+void ClockLabel::setShowsDate(bool shows) {
+    if (showsDate_ != shows) {
+        showsDate_ = shows;
+        refresh();
+    }
+}
+
 void ClockLabel::refresh() {
     const std::int64_t now = session_.clockNow();
-    const std::string text = headerClock(now, session_.utcOffsetMinutes(now));
+    const int offset = session_.utcOffsetMinutes(now);
+    const std::string text = showsDate_ ? headerClock(now, offset) : clock24(now, offset);
     if (text != this->text()) {
         setText(text);
     }

@@ -238,6 +238,7 @@ add_library(playtube_core STATIC
     src/app/shell/signin_screen.cpp
     src/app/shell/states.cpp
     src/app/shell/subscriptions_screen.cpp
+    src/app/shell/channels_screen.cpp
     src/app/shell/tab_screens.cpp
     src/app/shell/video_pages.cpp
 )

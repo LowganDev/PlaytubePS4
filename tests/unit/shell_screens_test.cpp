@@ -173,6 +173,8 @@ TEST_CASE("L1 and R1 go to the previous and the next tab, from anywhere on a tab
     step(Action::R1);
     CHECK(tab() == app::Tab::Subscriptions);
     step(Action::R1);
+    CHECK(tab() == app::Tab::Channels);
+    step(Action::R1);
     CHECK(tab() == app::Tab::Library);
     step(Action::R1);
     CHECK(tab() == app::Tab::Downloads);
@@ -185,6 +187,8 @@ TEST_CASE("L1 and R1 go to the previous and the next tab, from anywhere on a tab
     CHECK(tab() == app::Tab::Downloads);
     step(Action::L1);
     CHECK(tab() == app::Tab::Library);
+    step(Action::L1);
+    CHECK(tab() == app::Tab::Channels);
     step(Action::L1);
     step(Action::L1);
     step(Action::L1);

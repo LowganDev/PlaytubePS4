@@ -10,6 +10,8 @@ std::unique_ptr<ui::Screen> makeTab(AppSession& session, Tab tab) {
         return makeSearch(session);
     case Tab::Subscriptions:
         return makeSubscriptions(session);
+    case Tab::Channels:
+        return makeChannels(session);
     case Tab::Library:
         return makeLibrary(session);
     case Tab::Downloads:
