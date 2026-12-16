@@ -55,11 +55,14 @@ bool fetched(const std::string& probeText) { return probeText.rfind("HTTP 20", 0
 int main(int argc, char** argv) {
     std::string oldConfig;
     std::string markWatched;
+    std::string dumpFeed;  // "BROWSEID=FILE": with --old-config, only that feed's raw reply, written to FILE
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--old-config" && i + 1 < argc) {
             oldConfig = argv[++i];
         } else if (std::string(argv[i]) == "--mark-watched" && i + 1 < argc) {
             markWatched = argv[++i];
+        } else if (std::string(argv[i]) == "--dump-feed" && i + 1 < argc) {
+            dumpFeed = argv[++i];
         } else {
             std::fprintf(stderr, "usage: playtube_yt_check [--old-config FILE] [--mark-watched VIDEO_ID]\n");
             return 2;
@@ -70,6 +73,28 @@ int main(int argc, char** argv) {
     config.caFile = PLAYTUBE_CA_FILE;
     const net::HttpClient http(config);
     const Client client(http, Endpoints{}, "fr", "FR");
+    if (!dumpFeed.empty()) {  // one signed-in request, nothing else asked
+        const std::size_t cut = dumpFeed.find('=');
+        if (oldConfig.empty() || cut == std::string::npos) {
+            std::fprintf(stderr, "--dump-feed BROWSEID=FILE needs --old-config\n");
+            return 2;
+        }
+        const Auth auth(http, Endpoints{});
+        Account account("");
+        report(account.importFromOld(oldConfig), "account", "sign-in imported");
+        const auto reply = account.withToken(auth, std::time(nullptr), [&](const std::string& token) {
+            return client.browseRaw(dumpFeed.substr(0, cut), token);
+        });
+        if (check(reply, "dump")) {
+            std::FILE* file = std::fopen(dumpFeed.substr(cut + 1).c_str(), "wb");
+            if (file != nullptr) {
+                std::fwrite(reply.value().data(), 1, reply.value().size(), file);
+                std::fclose(file);
+            }
+            report(file != nullptr, "dump", std::to_string(reply.value().size()) + " bytes");
+        }
+        return 0;
+    }
 
     std::string videoId;
     std::string liveId;

@@ -92,6 +92,9 @@ public:
     core::Result<Votes> votes(const std::string& videoId, const core::CancelToken& cancel = {}) const;
     core::Result<VideoPage> feed(const std::string& browseId, const std::string& accessToken,
                                  const core::CancelToken& cancel = {}) const;
+    // The reply of a signed-in browse as YouTube sent it (the check tool: to look at what a feed holds).
+    core::Result<std::string> browseRaw(const std::string& browseId, const std::string& accessToken,
+                                        const core::CancelToken& cancel = {}) const;
     core::Result<VideoPage> feedMore(const std::string& continuation, const std::string& accessToken,
                                      const core::CancelToken& cancel = {}) const;
     core::Result<std::string> accountName(const std::string& accessToken, const core::CancelToken& cancel = {}) const;

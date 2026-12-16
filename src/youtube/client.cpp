@@ -528,6 +528,11 @@ core::Result<VideoPage> Client::feed(const std::string& browseId, const std::str
                              parseTiles);
 }
 
+core::Result<std::string> Client::browseRaw(const std::string& browseId, const std::string& accessToken,
+                                            const core::CancelToken& cancel) const {
+    return post(kTv, "browse", {{"browseId", browseId}}, accessToken, cancel);
+}
+
 core::Result<VideoPage> Client::feedMore(const std::string& continuation, const std::string& accessToken,
                                          const core::CancelToken& cancel) const {
     return parsed<VideoPage>(
