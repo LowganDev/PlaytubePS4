@@ -246,6 +246,7 @@ FakeYouTube::FakeYouTube() {
             reply = showcaseFeed(browseId);
         } else if (endpoint == "browse" && signedIn) {
             reply = youtubeFixture(browseId == "FEsubscriptions"          ? "tv_subscriptions.json"
+                                   : browseId == "FEchannels"              ? "tv_channels.json"
                                    : browseId == "FEhistory"               ? "tv_history.json"
                                    : browseId == "VLWL"                    ? "tv_watch_later.json"
                                    : browseId == "FEplaylist_aggregation" ? "tv_playlists.json"

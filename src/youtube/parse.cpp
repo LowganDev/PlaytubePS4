@@ -1,6 +1,9 @@
 #include "youtube/parse.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <iterator>
 #include <set>
 
 #include "core/json.hpp"
@@ -704,6 +707,74 @@ core::Result<PlayerReply> parsePlayer(std::string_view text) {
         }
     }
     return reply;
+}
+
+namespace {
+
+bool channelId(const std::string& id) {
+    if (id.size() != 24 || id.compare(0, 2, "UC") != 0) {
+        return false;
+    }
+    for (char c : id) {
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+core::Result<std::vector<Channel>> parseChannelTiles(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("channels: not JSON");
+    }
+    std::vector<Channel> channels;
+    forEach(doc->root(), "tileRenderer", [&](V tile) {
+        if (json::string(tile, "contentType") != "TILE_CONTENT_TYPE_CHANNEL" || channels.size() >= 2000) {
+            return;
+        }
+        Channel channel;
+        channel.id = json::string(tile, "contentId");
+        if (!channelId(channel.id)) {
+            return;
+        }
+        V meta = at(at(tile, "metadata"), "tileMetadataRenderer");
+        channel.name = readText(at(meta, "title"));
+        V lines = at(meta, "lines");
+        for (std::size_t l = 0; l < count(lines) && l < 4; ++l) {
+            const std::string part =
+                readText(at(at(item(at(at(item(lines, l), "lineRenderer"), "items"), 0), "lineItemRenderer"), "text"));
+            if (part.empty()) {
+                continue;
+            }
+            if (part[0] == '@' && channel.handle.empty()) {
+                channel.handle = part;
+            } else if (channel.subscribersText.empty()) {
+                channel.subscribersText = part;
+            }
+        }
+        channel.avatar = bestImage(at(at(at(at(tile, "header"), "tileHeaderRenderer"), "thumbnail"), "thumbnails"));
+        channels.push_back(std::move(channel));
+    });
+    return channels;
+}
+
+void orderByNewestVideo(std::vector<Channel>& channels, const std::vector<Video>& feed) {
+    std::vector<Channel> front;
+    for (const Video& video : feed) {
+        if (video.channelName.empty()) {
+            continue;
+        }
+        const auto found = std::find_if(channels.begin(), channels.end(),
+                                        [&](const Channel& c) { return c.name == video.channelName; });
+        if (found != channels.end()) {
+            front.push_back(std::move(*found));
+            channels.erase(found);
+        }
+    }
+    channels.insert(channels.begin(), std::make_move_iterator(front.begin()), std::make_move_iterator(front.end()));
 }
 
 core::Result<VideoPage> parseTiles(std::string_view text) {

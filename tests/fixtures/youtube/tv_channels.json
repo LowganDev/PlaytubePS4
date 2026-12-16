@@ -1,0 +1,387 @@
+{
+ "contents": {
+  "tvBrowseRenderer": {
+   "content": {
+    "tvSecondaryNavRenderer": {
+     "sections": [
+      {
+       "tvSecondaryNavSectionRenderer": {
+        "tabs": [
+         {
+          "tabRenderer": {
+           "selected": true,
+           "content": {
+            "tvSurfaceContentRenderer": {
+             "content": {
+              "sectionListRenderer": {
+               "contents": [
+                {
+                 "shelfRenderer": {
+                  "content": {
+                   "horizontalListRenderer": {
+                    "items": [
+                     {
+                      "tileRenderer": {
+                       "style": "TILE_STYLE_YTLR_ROUND",
+                       "header": {
+                        "tileHeaderRenderer": {
+                         "thumbnail": {
+                          "thumbnails": [
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s88-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 88,
+                            "height": 88
+                           },
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s176-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 176,
+                            "height": 176
+                           }
+                          ]
+                         }
+                        }
+                       },
+                       "metadata": {
+                        "tileMetadataRenderer": {
+                         "title": {
+                          "simpleText": "Lofi Girl"
+                         },
+                         "lines": [
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "@LofiGirl"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          },
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "15,8 M d'abonnés"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          }
+                         ]
+                        }
+                       },
+                       "onSelectCommand": {
+                        "browseEndpoint": {
+                         "browseId": "UCSJ4gkVC6NrvII8umztf0Ow"
+                        }
+                       },
+                       "contentId": "UCSJ4gkVC6NrvII8umztf0Ow",
+                       "contentType": "TILE_CONTENT_TYPE_CHANNEL"
+                      }
+                     },
+                     {
+                      "tileRenderer": {
+                       "style": "TILE_STYLE_YTLR_ROUND",
+                       "header": {
+                        "tileHeaderRenderer": {
+                         "thumbnail": {
+                          "thumbnails": [
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s88-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 88,
+                            "height": 88
+                           },
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s176-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 176,
+                            "height": 176
+                           }
+                          ]
+                         }
+                        }
+                       },
+                       "metadata": {
+                        "tileMetadataRenderer": {
+                         "title": {
+                          "simpleText": "Chaîne 2"
+                         },
+                         "lines": [
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "@chaine2"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          },
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "244 k abonnés"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          }
+                         ]
+                        }
+                       },
+                       "onSelectCommand": {
+                        "browseEndpoint": {
+                         "browseId": "UCaaaaaaaaaaaaaaaaaaaaa2"
+                        }
+                       },
+                       "contentId": "UCaaaaaaaaaaaaaaaaaaaaa2",
+                       "contentType": "TILE_CONTENT_TYPE_CHANNEL"
+                      }
+                     },
+                     {
+                      "tileRenderer": {
+                       "style": "TILE_STYLE_YTLR_ROUND",
+                       "header": {
+                        "tileHeaderRenderer": {
+                         "thumbnail": {
+                          "thumbnails": [
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s88-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 88,
+                            "height": 88
+                           },
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s176-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 176,
+                            "height": 176
+                           }
+                          ]
+                         }
+                        }
+                       },
+                       "metadata": {
+                        "tileMetadataRenderer": {
+                         "title": {
+                          "simpleText": "Chaîne 3"
+                         },
+                         "lines": [
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "@chaine3"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          },
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "1,2 k abonnés"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          }
+                         ]
+                        }
+                       },
+                       "onSelectCommand": {
+                        "browseEndpoint": {
+                         "browseId": "UCaaaaaaaaaaaaaaaaaaaaa3"
+                        }
+                       },
+                       "contentId": "UCaaaaaaaaaaaaaaaaaaaaa3",
+                       "contentType": "TILE_CONTENT_TYPE_CHANNEL"
+                      }
+                     },
+                     {
+                      "tileRenderer": {
+                       "style": "TILE_STYLE_YTLR_ROUND",
+                       "header": {
+                        "tileHeaderRenderer": {
+                         "thumbnail": {
+                          "thumbnails": [
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s88-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 88,
+                            "height": 88
+                           },
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s176-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 176,
+                            "height": 176
+                           }
+                          ]
+                         }
+                        }
+                       },
+                       "metadata": {
+                        "tileMetadataRenderer": {
+                         "title": {
+                          "simpleText": "Chaîne 4"
+                         },
+                         "lines": [
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "@chaine4"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          },
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "87 abonnés"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          }
+                         ]
+                        }
+                       },
+                       "onSelectCommand": {
+                        "browseEndpoint": {
+                         "browseId": "UCaaaaaaaaaaaaaaaaaaaaa4"
+                        }
+                       },
+                       "contentId": "UCaaaaaaaaaaaaaaaaaaaaa4",
+                       "contentType": "TILE_CONTENT_TYPE_CHANNEL"
+                      }
+                     },
+                     {
+                      "tileRenderer": {
+                       "style": "TILE_STYLE_YTLR_ROUND",
+                       "header": {
+                        "tileHeaderRenderer": {
+                         "thumbnail": {
+                          "thumbnails": [
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s88-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 88,
+                            "height": 88
+                           },
+                           {
+                            "url": "//yt3.googleusercontent.com/demo-avatar=s176-c-k-c0x00ffffff-no-rj-mo",
+                            "width": 176,
+                            "height": 176
+                           }
+                          ]
+                         }
+                        }
+                       },
+                       "metadata": {
+                        "tileMetadataRenderer": {
+                         "title": {
+                          "simpleText": "قناة 5"
+                         },
+                         "lines": [
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "@chaine5"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          },
+                          {
+                           "lineRenderer": {
+                            "items": [
+                             {
+                              "lineItemRenderer": {
+                               "text": {
+                                "simpleText": "3,4 M d'abonnés"
+                               }
+                              }
+                             }
+                            ],
+                            "wrap": true
+                           }
+                          }
+                         ]
+                        }
+                       },
+                       "onSelectCommand": {
+                        "browseEndpoint": {
+                         "browseId": "UCaaaaaaaaaaaaaaaaaaaaa5"
+                        }
+                       },
+                       "contentId": "UCaaaaaaaaaaaaaaaaaaaaa5",
+                       "contentType": "TILE_CONTENT_TYPE_CHANNEL"
+                      }
+                     }
+                    ],
+                    "collapsedItemCount": 47,
+                    "visibleItemCount": 47
+                   }
+                  }
+                 }
+                }
+               ]
+              }
+             },
+             "targetId": "browse-feedFEchannels"
+            }
+           },
+           "tabIdentifier": "FEchannels",
+           "accessibility": {
+            "accessibilityData": {
+             "label": "channels"
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}
