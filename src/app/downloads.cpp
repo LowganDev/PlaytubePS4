@@ -12,6 +12,7 @@
 #include "core/file_io.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
+#include "core/strings.hpp"
 #include "core/utf.hpp"
 
 namespace playtube::app {
@@ -97,15 +98,27 @@ std::vector<std::string> thumbnailUrls(const std::string& videoId) {
 
 }  // namespace
 
+namespace {
+
+// A space of any kind (no-break, the CJK keyboards' ideographic one…): as the ASCII space.
+bool unicodeSpace(char32_t c) {
+    return c == 0xA0 || (c >= 0x2000 && c <= 0x200A) || c == 0x202F || c == 0x205F || c == 0x3000;
+}
+
+}  // namespace
+
 std::string groupName(const std::string& typed) {
     std::string out;
     std::size_t pos = 0;
     std::size_t count = 0;
     std::size_t lastInk = 0;  // the length up to the last character that is not a space
     while (pos < typed.size() && count < 120) {
-        const char32_t c = core::nextCodePoint(typed, pos);
-        if (c < 0x20 || c == 0x7F || (c >= 0x80 && c < 0xA0) || c == 0xFFFD) {
-            continue;  // control characters, bad bytes
+        char32_t c = core::nextCodePoint(typed, pos);
+        if (c < 0x20 || c == 0x7F || (c >= 0x80 && c < 0xA0) || c == 0xFFFD || c == 0x200B || c == 0xFEFF) {
+            continue;  // control characters, bad bytes, zero-width spaces
+        }
+        if (unicodeSpace(c)) {
+            c = U' ';
         }
         if (c == U' ' && out.empty()) {
             continue;
@@ -117,6 +130,9 @@ std::string groupName(const std::string& typed) {
         }
     }
     out.resize(lastInk);
+    if (core::trimmed(core::withoutEmoji(out)).empty()) {
+        return {};  // emoji alone: shown as nothing (the interface leaves emoji out)
+    }
     return out;
 }
 
@@ -140,6 +156,18 @@ char32_t searchLetter(char32_t c) {
         const char plain = kExtendedA[c - 0x100];
         return plain == '?' ? c : static_cast<char32_t>(plain);
     }
+    if (c == 0x1A0 || c == 0x1A1) {  // Ơ ơ (Vietnamese)
+        return U'o';
+    }
+    if (c == 0x1AF || c == 0x1B0) {  // Ư ư
+        return U'u';
+    }
+    if (c >= 0x1EA0 && c <= 0x1EF9) {  // Vietnamese letters with two marks (Ạ…ỹ)
+        return c <= 0x1EB7 ? U'a' : c <= 0x1EC7 ? U'e' : c <= 0x1ECB ? U'i' : c <= 0x1EE3 ? U'o' : c <= 0x1EF1 ? U'u' : U'y';
+    }
+    if (c >= 0xFF01 && c <= 0xFF5E) {  // full-width ASCII (CJK keyboards)
+        return searchLetter(c - 0xFEE0);
+    }
     if ((c >= 0x391 && c <= 0x3A9 && c != 0x3A2) || (c >= 0x410 && c <= 0x42F)) {  // Greek, Cyrillic capitals
         return c + 0x20;
     }
@@ -155,7 +183,10 @@ std::string searchKey(const std::string& text) {
     bool space = true;  // spaces at the start go, runs of them count as one
     while (pos < text.size()) {
         const char32_t c = searchLetter(core::nextCodePoint(text, pos));
-        const bool blank = c == U' ' || c == U'\t' || c == U'\n' || c == 0xA0;
+        if ((c >= 0x300 && c <= 0x36F) || c == 0x200B || c == 0xFEFF) {
+            continue;  // an accent written apart from its letter, zero-width spaces
+        }
+        const bool blank = c == U' ' || c == U'\t' || c == U'\n' || unicodeSpace(c);
         if (blank) {
             if (!space) {
                 out += ' ';

@@ -448,3 +448,25 @@ TEST_CASE("downloads: the search finds a title or a channel, whatever the case a
     CHECK(app::matchesSearch(d, "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"));  // привет
     CHECK(app::matchesSearch(d, "\xD0\x9C\xD0\x98\xD0\xA0"));                              // МИР
 }
+
+TEST_CASE("downloads: the search ignores Vietnamese accents and case, and any kind of space") {
+    app::Download d;
+    d.title = "VIỆT NAM: Phở và Bún";
+    d.channelName = "Ơn Trời";
+    CHECK(app::matchesSearch(d, "viet nam"));
+    CHECK(app::matchesSearch(d, "việt"));
+    CHECK(app::matchesSearch(d, "pho va bun"));
+    CHECK(app::matchesSearch(d, "on troi"));
+    CHECK(app::matchesSearch(d, "ƠN TRỜI"));
+    d.title = "Lofi Girl";
+    CHECK(app::matchesSearch(d, "lofi\xE3\x80\x80girl"));  // the ideographic space of CJK keyboards
+}
+
+TEST_CASE("downloads: a group's name made only of spaces or emoji is no name") {
+    CHECK(app::groupName("\xE3\x80\x80").empty());          // U+3000
+    CHECK(app::groupName("\xC2\xA0\xC2\xA0").empty());      // U+00A0
+    CHECK(app::groupName("\xF0\x9F\x8E\xB5").empty());      // 🎵 alone: shown as nothing
+    CHECK(app::groupName("\xE9\x9F\xB3\xE6\xA5\xBD\xE3\x80\x80") == "\xE9\x9F\xB3\xE6\xA5\xBD");  // 音楽 + U+3000
+    CHECK(app::groupName("\xC2\xA0Musique\xC2\xA0") == "Musique");
+    CHECK(app::groupName("Musique \xF0\x9F\x8E\xB5") == "Musique \xF0\x9F\x8E\xB5");  // with words: kept as typed
+}
