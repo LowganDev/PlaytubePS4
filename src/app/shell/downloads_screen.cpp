@@ -130,8 +130,15 @@ public:
             heading->width = ui::SizeSpec::fill();
             heading->maxLines = 1;
         }
-        storage_ = column_->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
+        // the storage line, and on the tab the search beside it (Up from the first row of cards)
+        auto* top = column_->add<ui::Box>(ui::Axis::Row);
+        top->gap = ui::theme().spacingL;
+        top->crossAlign = ui::CrossAlign::Center;
+        storage_ = top->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
         storage_->color = ui::theme().textSecondary;
+        if (mode_ == Mode::Tab) {
+            searchButton_ = top->add<ui::Button>(ui::tr("downloads.search"), [this] { later([this] { search(); }); });
+        }
         messages_ = column_->add<ui::Box>(ui::Axis::Column);
         grid_ = addVideoGrid(*column_);
         auto source = std::make_unique<DownloadsSource>(*this);
@@ -449,6 +456,12 @@ private:
             return;
         }
         hadItems_ = !empty;
+        if (searchButton_ != nullptr) {  // something to search
+            if (empty) {
+                moveFocusOff(searchButton_);
+            }
+            searchButton_->visible = !empty;
+        }
         if (empty && !emptyShown_) {
             moveFocusOff(grid_);
             addMessage(*messages_, ui::tr(mode_ == Mode::Search                ? "downloads.search.none"
@@ -530,6 +543,7 @@ private:
     ui::Box* column_ = nullptr;
     ui::Box* messages_ = nullptr;
     ui::Label* storage_ = nullptr;
+    ui::Button* searchButton_ = nullptr;  // the tab only
     ui::Grid* grid_ = nullptr;
     DownloadsSource* source_ = nullptr;
     unsigned generation_ = 0;

@@ -398,7 +398,7 @@ TEST_CASE("downloads: the search lists the downloads of every group whose title 
     REQUIRE(focusCard(shell, "Charlie") != nullptr);
     shell.press(Action::Options);
     shell.frames(3);
-    pressAnywhere(shell, "Search the downloads");
+    pressInDialog(shell, "Search the downloads");
     typeInEditor(shell, "LOFI");
     CHECK(shows(*shell.application, "Results for “LOFI”"));
     CHECK(shows(*shell.application, "Alpha"));
@@ -413,7 +413,7 @@ TEST_CASE("downloads: the search lists the downloads of every group whose title 
     REQUIRE(focusCard(shell, "Cours") != nullptr);
     shell.press(Action::Options);
     shell.frames(3);
-    pressAnywhere(shell, "Search the downloads");
+    pressInDialog(shell, "Search the downloads");
     typeInEditor(shell, "zzz");
     CHECK(shows(*shell.application, "Results for “zzz”"));
     CHECK(shows(*shell.application, "No download matches."));
@@ -427,7 +427,7 @@ TEST_CASE("downloads: the search lists the downloads of every group whose title 
     REQUIRE(focusCard(shell, "Cours") != nullptr);
     shell.press(Action::Options);
     shell.frames(3);
-    pressAnywhere(shell, "Search the downloads");
+    pressInDialog(shell, "Search the downloads");
     typeInEditor(shell, "charlie");
     REQUIRE(focusCard(shell, "Charlie") != nullptr);
     shell.press(Action::Options);
@@ -440,4 +440,27 @@ TEST_CASE("downloads: the search lists the downloads of every group whose title 
     CHECK_FALSE(shows(*shell.application, "Results for “charlie”"));
     CHECK(shows(*shell.application, "Cours"));
     CHECK_FALSE(shows(*shell.application, "Charlie"));
+}
+
+TEST_CASE("downloads: a Search button beside the storage line, up from the first row; none without downloads") {
+    Shell shell;
+    shell.session.setDownloadsFolder(shell.dir.path + "/empty");
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Downloads));
+    shell.frames(10);
+    CHECK(findPressable(shell.application->root(), "Search the downloads") == nullptr);  // nothing to search
+
+    seedGroups(shell);
+    ui::View* button = findPressable(shell.application->root(), "Search the downloads");
+    REQUIRE(button != nullptr);
+    REQUIRE(focusCard(shell, "Cours") != nullptr);  // the first card
+    shell.press(Action::Up);
+    CHECK(shell.application->focus().focused() == button);
+    shell.press(Action::Confirm);
+    typeInEditor(shell, "lofi");
+    CHECK(shows(*shell.application, "Results for “lofi”"));
+    CHECK(shows(*shell.application, "Alpha"));
+    CHECK(shows(*shell.application, "Bravo"));
+    shell.press(Action::Back);
+    shell.frames(10);
+    CHECK(shows(*shell.application, "Charlie"));
 }

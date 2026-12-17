@@ -177,6 +177,16 @@ inline void pressAnywhere(Shell& shell, const std::string& text) {
     shell.frames(3);
 }
 
+// Presses the button `text` of the dialog on top (a button of the screen under it may have the same text).
+inline void pressInDialog(Shell& shell, const std::string& text) {
+    REQUIRE(shell.application->hasModal());
+    ui::View* view = findPressable(*shell.application->root().children().back(), text);
+    REQUIRE_MESSAGE(view != nullptr, text);
+    REQUIRE(shell.application->focus().focus(view));
+    shell.press(Action::Confirm);
+    shell.frames(3);
+}
+
 // Types `text` into the focused text field (opens the editor, types, confirms).
 inline void typeText(Shell& shell, const std::string& text) {
     shell.press(Action::Confirm);
