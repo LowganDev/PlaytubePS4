@@ -17,6 +17,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)parseNext(text);
     (void)parsePlayer(text);
     (void)parseTiles(text);
+    (void)parseChannelTiles(text);
     (void)parseComments(text);
     (void)parseVideoState(text);
     (void)parseAddToPlaylist(text);
