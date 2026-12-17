@@ -34,20 +34,23 @@ No ads, sponsor segments skipped, your account if you want it.</p>
 - **Shorts** played upright, ↑ / ↓ to the next one.
 - **Picks up where you left off:** a red bar under the videos you started, a queue (△ on any video) played before
   the next suggestion.
-- **Downloads:** keep a video on the console and watch it later, even without a connection (the Downloads tab).
+- **Downloads:** keep a video on the console and watch it later, even without a connection, sorted into groups and
+  searchable (the Downloads tab).
 - **Pre-load** (off by default): the video is read ahead onto the console's disk, for a connection that cannot
   keep up.
 - **Your account, if you want it:** sign in with a code on your phone for your recommendations, subscriptions,
   history, watch later and playlists; like, subscribe, save; what you watch goes into your YouTube history (a
   setting turns it off).
 - **Or no account at all:** follow channels and keep a history on the console only, tied to no Google account.
+- **Channels:** your subscribed channels in a tab of their own, with their subscribers.
 - **Live chat** beside a live stream, and **comments** beside a video, with dislike counts from
   [Return YouTube Dislike](https://returnyoutubedislike.com).
 - **Shorts only when you want them:** a setting hides them everywhere but in search.
 - **[DeArrow](https://dearrow.ajay.app):** an option (off by default) that replaces the (often clickbait) thumbnails
   and titles with the ones its community chose.
 - **For the whole household:** one profile per PS4 account, 15 languages, an accent colour of your choice, a
-  clock as the screensaver, and updates offered at the top of the settings and downloaded in one press.
+  clock as the screensaver, and updates offered at the top of the settings and downloaded in one press, with what is
+  new in them.
 
 ## Alternatives
 

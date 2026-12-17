@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.6.0 (2026-12-17)
+
+- Downloads in groups: Triangle on a download puts it in a group, new or existing, moves it to another one or
+  takes it out. A group is one card in the Downloads tab and opens on its videos; Triangle on it renames or
+  deletes it (its videos stay). (requested by @jinzaikoza-maker)
+- Search the downloads by title or channel: the button at the top of the Downloads tab, or Triangle on a
+  download. (requested by @jinzaikoza-maker)
+- The Downloads tab shows the space the downloads take and the space left on the console. (requested by
+  @jinzaikoza-maker)
+- A Channels tab: your subscribed channels with their picture and subscribers, those with the newest videos first.
+  Without an account, the channels followed on the console. (requested by @jinzaikoza-maker)
+- In the player, Circle or Up on the row of buttons hides the bar at once instead of leaving it on screen; the
+  video goes on. (requested by @jinzaikoza-maker)
+- What's new, in the settings: each version and what it brought. Before an update downloads, its window shows
+  what is new in it. (requested by @jinzaikoza-maker)
+- Fixed: a white frame grew to the edges of the screen when a video started or its bar was hidden. The frame that
+  follows the focus flew to the player itself.
+
 ## 1.5.1 (2026-12-16)
 
 - Fixed: Playtube could close at start with the error CE-34878-0. The PS4's C library gave all of Playtube's
