@@ -527,3 +527,39 @@ TEST_CASE("without a background image the frame is cleared to the theme's backgr
     CHECK(clear.b == ui::theme().background.b);
     CHECK(clear.a == 255);
 }
+
+namespace {
+
+// a screen that takes the focus itself (the player: its picture, nothing in it focused), with a plain focusable view
+struct SelfFocusScreen : ui::Screen {
+    ui::View* box = nullptr;
+    SelfFocusScreen() {
+        focusable = true;
+        box = add<ui::View>();
+        box->width = ui::SizeSpec::fixed(200);
+        box->height = ui::SizeSpec::fixed(100);
+        box->focusable = true;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("no focus frame around a screen that has the focus itself, nor flying from its edges") {
+    Rig rig;
+    auto* screen = static_cast<SelfFocusScreen*>(rig.app->push(std::make_unique<SelfFocusScreen>()));
+    rig.frames();
+    REQUIRE(rig.app->focus().focus(screen->box));
+    rig.frames(30);
+    CHECK(rig.app->focusRingShown());  // a plain view: the frame around it
+    REQUIRE(rig.app->focus().focus(screen));
+    for (int i = 0; i < 30; ++i) {
+        rig.frames();
+        CHECK_FALSE(rig.app->focusRingShown());
+    }
+    REQUIRE(rig.app->focus().focus(screen->box));
+    rig.frames();  // the frame starts on the view, not on the screen's edges
+    const ui::Rect ring = rig.app->focusRingFrame();
+    const ui::Rect box = screen->box->absoluteFrame();
+    CHECK(ring.width == doctest::Approx(box.width));
+    CHECK(ring.height == doctest::Approx(box.height));
+}

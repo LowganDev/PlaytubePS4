@@ -77,6 +77,9 @@ public:
     bool repeating() const { return repeating_; }
     // The toast shown, empty when none.
     const std::string& toastText() const { return toastLeftMs_ > 0 ? toastText_ : kNoToast; }
+    // The white focus frame is drawn this frame (around the focused view, or on its way to it).
+    bool focusRingShown() const;
+    Rect focusRingFrame() const { return ring_; }
     void requestText(const platform::TextInputRequest& request, std::function<void(std::optional<std::string>)> done);
 
     void handle(const platform::Event& event);
@@ -150,7 +153,8 @@ private:
     class Label* editLabel_ = nullptr;
 
     // focus ring
-    View* ringView_ = nullptr;
+    View* ringView_ = nullptr;  // compared by address only: it may be gone by the next frame
+    bool ringOnScreen_ = false;  // ringView_ is a screen that has the focus itself (no frame around it)
     Rect ringFrom_;
     Rect ring_;
     float ringProgress_ = 1;

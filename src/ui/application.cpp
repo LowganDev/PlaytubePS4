@@ -382,11 +382,14 @@ void Application::update(float dtMs) {
     } else if (wasAnimating) {
         VirtualList::syncAll(services_.metrics);
     }
-    // focus ring: glides from the previous focus to the new one
+    // focus ring: glides from the previous focus to the new one (from the new one itself after a screen that had the
+    // focus: not from the screen's edges)
     View* focused = focus_.focused();
     if (focused != ringView_) {
-        ringFrom_ = ringView_ != nullptr ? ring_ : (focused != nullptr ? focused->absoluteFrame() : Rect{});
+        ringFrom_ = ringView_ != nullptr && !ringOnScreen_ ? ring_
+                                                           : (focused != nullptr ? focused->absoluteFrame() : Rect{});
         ringView_ = focused;
+        ringOnScreen_ = dynamic_cast<const Screen*>(focused) != nullptr;
         ringProgress_ = 0;
         redraw_ = true;
     }
@@ -405,6 +408,13 @@ void Application::markDrawn() {
     ctx.redrawNextFrame = false;
 }
 
+// A screen that has the focus itself (the player: its picture, nothing in it focused) shows no frame: around the
+// whole screen it would only be a frame flying to the screen's edges.
+bool Application::focusRingShown() const {
+    return ringView_ != nullptr && !ringOnScreen_ && !ringView_->drawsOwnFocus && ringView_ != editor_ &&
+           !(editor_ != nullptr && editor_->isAncestorOf(ringView_));
+}
+
 void Application::draw(NVGcontext* vg) const {
     if (backgroundShown()) {
         // only the lit rows: the frame is cleared to the background colour (clearColor()) below them
@@ -417,8 +427,7 @@ void Application::draw(NVGcontext* vg) const {
         nvgFill(vg);
     }
     root_->draw(vg);
-    if (ringView_ != nullptr && !ringView_->drawsOwnFocus && ringView_ != editor_ &&
-        !(editor_ != nullptr && editor_->isAncestorOf(ringView_))) {
+    if (focusRingShown()) {
         const float grow = theme().focusRingWidth / 2 + 2;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, ring_.x - grow, ring_.y - grow, ring_.width + 2 * grow, ring_.height + 2 * grow,

@@ -600,6 +600,27 @@ TEST_CASE("player: \xE2\x97\x8B or \xE2\x86\x91 on the row hides the bar at once
     CHECK(shell.application->videoSource() == nullptr);
 }
 
+TEST_CASE("player: no white frame grows around the video when it opens, nor when the bar is hidden") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    shell.frames(5);
+    app::openVideo(shell.session, "dQw4w9WgXcQ");  // from a settings row, which had the frame
+    for (int i = 0; i < 20; ++i) {
+        shell.frames(1);
+        CHECK_FALSE(shell.application->focusRingShown());
+    }
+    REQUIRE(picture(shell));
+    shell.press(Action::Down);
+    REQUIRE(focusedIcon(shell) != nullptr);
+    shell.press(Action::Back);  // the bar hides: the focus is on the video itself
+    for (int i = 0; i < 20; ++i) {
+        shell.frames(1);
+        CHECK_FALSE(shell.application->focusRingShown());
+    }
+}
+
 TEST_CASE("player: playing, the bar stays past its delay while the row has the focus, and hides once it is left") {
     Shell shell;
     shell.youtube.servePlayableMedia();
