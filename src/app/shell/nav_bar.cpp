@@ -112,6 +112,7 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
     rest->width = ui::SizeSpec::fill();
     auto* clock = add<ClockLabel>(session);
     clock->margin = {0, ui::theme().spacingL, 0, 0};
+    clock->align = ui::TextAlign::Right;  // its width is that of the widest time: the time stays by the gear
     clock_ = clock;
     std::function<void()> settings;
     if (current != Tab::Settings) {
@@ -134,12 +135,14 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
 
 void NavBar::layout(ui::TextMetrics& metrics) {
     const auto tooLong = [&] { return ui::Box::measure({100000.0f, frame.height}, metrics).width > frame.width + 0.5f; };
-    while (roomStep_ < 3 && tooLong()) {
+    while (roomStep_ < 4 && tooLong()) {
         ++roomStep_;
         if (roomStep_ == 1) {
             clock_->setShowsDate(false);
-        } else if (roomStep_ == 2) {
+        } else if (roomStep_ == 2) {  // less space after the logo and between the clock and the gear
             spacer_->width = ui::SizeSpec::fixed(ui::theme().spacingS);
+            clock_->margin.right = ui::theme().spacingS;
+        } else if (roomStep_ == 3) {
             gap = 0;
             for (const auto& child : children()) {
                 if (auto* tab = dynamic_cast<NavTab*>(child.get())) {
@@ -270,6 +273,29 @@ void ClockLabel::setShowsDate(bool shows) {
         showsDate_ = shows;
         refresh();
     }
+}
+
+ui::Size ClockLabel::measure(ui::Size available, ui::TextMetrics& metrics) {
+    ui::Size size = ui::Label::measure(available, metrics);
+    std::string widest = text();
+    if (widest.size() < 5) {
+        return size;
+    }
+    std::string digit = "0";  // the widest digit of the font
+    float digitWidth = metrics.measure(digit, style);
+    for (char c = '1'; c <= '9'; ++c) {
+        const float w = metrics.measure(std::string(1, c), style);
+        if (w > digitWidth) {
+            digitWidth = w;
+            digit = std::string(1, c);
+        }
+    }
+    // the time ends the text ("Vendredi 16 · 21:45", "21:45"): its four digits at their widest
+    for (const std::size_t at : {widest.size() - 5, widest.size() - 4, widest.size() - 2, widest.size() - 1}) {
+        widest[at] = digit[0];
+    }
+    size.width = std::max(size.width, metrics.measure(widest, style) + padding.horizontal());
+    return size;
 }
 
 void ClockLabel::refresh() {

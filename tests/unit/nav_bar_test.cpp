@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "app/shell/chrome.hpp"
 #include "app/shell/nav_bar.hpp"
 #include "app/shell/screens.hpp"
 #include "support/shell_harness.hpp"
@@ -34,4 +35,40 @@ TEST_CASE("the navigation bar keeps everything on the screen in every language, 
         }
         ui::translator().load(std::string(PLAYTUBE_SOURCE_DIR) + "/resources/i18n", "en");
     }
+}
+
+#include <nanovg.h>
+
+#include "render/nvg_sw.hpp"
+#include "render/raster.hpp"
+#include "ui/nvg_backend.hpp"
+#include "ui/theme.hpp"
+
+TEST_CASE("the navigation bar takes the same room whatever the minute the clock shows (real fonts)") {
+    Shell shell;
+    render::Surface surface{64, 64};
+    NVGcontext* vg = render::createSoftwareCanvas(surface);
+    REQUIRE(vg != nullptr);
+    ui::NanoVgText text(vg);
+    for (const char* language : {"fr", "en", "de", "vi"}) {
+        CAPTURE(language);
+        REQUIRE(text.useFont(std::string(PLAYTUBE_SOURCE_DIR) + "/resources/fonts", language, ui::theme().font));
+        ui::translator().load(std::string(PLAYTUBE_SOURCE_DIR) + "/resources/i18n", language);
+        float firstTab = -1;
+        // 21:45, then times with other digits (the bar was laid out closer for some minutes than for others)
+        for (const std::int64_t minutes : {0, -71, -62, -57, 34, 202, 1}) {
+            CAPTURE(minutes);
+            shell.session.fixedClock = 1792266300 + minutes * 60;
+            app::NavBar bar(shell.session, app::Tab::Downloads);
+            const ui::Insets page = app::pagePadding();
+            bar.place({page.left, page.top, 1920 - page.left - page.right, 60}, text);
+            const float x = bar.children()[2]->frame.x;  // the first tab, after the logo and the space
+            if (firstTab < 0) {
+                firstTab = x;
+            }
+            CHECK(x == doctest::Approx(firstTab));
+        }
+    }
+    ui::translator().load(std::string(PLAYTUBE_SOURCE_DIR) + "/resources/i18n", "en");
+    render::destroySoftwareCanvas(vg);
 }

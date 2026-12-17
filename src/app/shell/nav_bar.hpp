@@ -60,7 +60,8 @@ public:
 
 protected:
     // When the line is too long for the screen (a language's long tab names, "Se connecter"), it makes room
-    // step by step: the clock loses its date, the tabs stand closer, then the clock goes.
+    // step by step: the clock loses its date, the spaces after the logo and after the clock narrow, the tabs stand
+    // closer, then the clock goes.
     void layout(ui::TextMetrics& metrics) override;
 
 private:
@@ -78,6 +79,8 @@ public:
     ~ClockLabel() override;
     void refresh();
     void setShowsDate(bool shows);  // false: the time alone ("21:45")
+    // As wide as its text with the widest digits in the time: the bar's room does not change with the minute.
+    ui::Size measure(ui::Size available, ui::TextMetrics& metrics) override;
     // once per frame from the app's loop: when the minute changed, every clock shown takes the new time
     static void tick(const AppSession& session);
 
