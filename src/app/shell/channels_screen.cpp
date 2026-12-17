@@ -153,7 +153,7 @@ public:
         messages_ = column_->add<ui::Box>(ui::Axis::Column);
         local_ = !session_.account().signedIn();
         if (local_ && session_.library().channels().empty()) {
-            addSignInInvitation(*this, *messages_, ui::tr("subscriptions.local_empty"), Tab::Channels);
+            addSignInInvitation(*this, *messages_, ui::tr("channels.local_empty"), Tab::Channels);
             return;
         }
         grid_ = column_->add<ui::Grid>(ui::Size{kCardWidth, kCardHeight}, ui::theme().spacingM, kColumns);

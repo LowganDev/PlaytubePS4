@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "Đăng nhập để xem video mới nhất từ các kênh bạn đăng ký.",
   "subscriptions.empty": "Các kênh bạn đăng ký chưa có video nào.",
   "channels.empty": "Bạn chưa đăng ký kênh nào.",
+  "channels.local_empty": "Đăng ký kênh để tìm lại chúng ở đây mà không cần tài khoản. Hoặc đăng nhập để xem các kênh đăng ký trên YouTube của bạn.",
   "library.signed_out": "Đăng nhập để xem nhật ký xem và Xem sau.",
   "library.history": "Nhật ký xem",
   "library.watch_later": "Xem sau",

@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "登入即可查看你訂閱頻道的最新影片。",
   "subscriptions.empty": "你訂閱的頻道還沒有影片。",
   "channels.empty": "您尚未訂閱任何頻道。",
+  "channels.local_empty": "訂閱頻道後，無需帳戶即可在此找到它們。或登入以查看您的 YouTube 訂閱。",
   "library.signed_out": "登入即可查看觀看記錄和「稍後觀看」。",
   "library.history": "觀看記錄",
   "library.watch_later": "稍後觀看",

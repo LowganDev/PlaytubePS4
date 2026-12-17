@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "登录即可查看你订阅的频道的最新视频。",
   "subscriptions.empty": "你订阅的频道还没有视频。",
   "channels.empty": "您还没有订阅任何频道。",
+  "channels.local_empty": "订阅频道后，无需账户即可在此找到它们。或登录以查看您的 YouTube 订阅。",
   "library.signed_out": "登录即可查看观看记录和“稍后观看”。",
   "library.history": "观看记录",
   "library.watch_later": "稍后观看",

@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "Sign in to see the latest videos from your subscriptions.",
   "subscriptions.empty": "Your subscriptions have no videos yet.",
   "channels.empty": "You are not subscribed to any channel yet.",
+  "channels.local_empty": "Subscribe to channels to find them here, without an account. Or sign in to see your YouTube subscriptions.",
   "library.signed_out": "Sign in to see your history, your playlists and Watch later.",
   "library.history": "History",
   "library.watch_later": "Watch later",

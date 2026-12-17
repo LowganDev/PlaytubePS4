@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "Connectez-vous pour voir les dernières vidéos de vos abonnements.",
   "subscriptions.empty": "Vos abonnements n'ont pas encore de vidéos.",
   "channels.empty": "Vous n'êtes abonné à aucune chaîne pour l'instant.",
+  "channels.local_empty": "Abonnez-vous à des chaînes pour les retrouver ici, sans compte. Ou connectez-vous pour voir vos abonnements YouTube.",
   "library.signed_out": "Connectez-vous pour voir votre historique, vos playlists et vos vidéos « À regarder plus tard ».",
   "library.history": "Historique",
   "library.watch_later": "À regarder plus tard",

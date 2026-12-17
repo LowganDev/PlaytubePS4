@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "Melde dich an, um die neuesten Videos deiner Abos zu sehen.",
   "subscriptions.empty": "Deine Abos haben noch keine Videos.",
   "channels.empty": "Sie haben noch keinen Kanal abonniert.",
+  "channels.local_empty": "Abonnieren Sie Kanäle, um sie hier ohne Konto wiederzufinden. Oder melden Sie sich an, um Ihre YouTube-Abos zu sehen.",
   "library.signed_out": "Melde dich an, um deinen Verlauf und „Später ansehen“ zu sehen.",
   "library.history": "Verlauf",
   "library.watch_later": "Später ansehen",

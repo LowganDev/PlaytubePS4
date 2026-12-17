@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "Inicia sesión para ver los últimos vídeos de tus suscripciones.",
   "subscriptions.empty": "Tus suscripciones aún no tienen vídeos.",
   "channels.empty": "Todavía no está suscrito a ningún canal.",
+  "channels.local_empty": "Suscríbase a canales para encontrarlos aquí, sin cuenta. O inicie sesión para ver sus suscripciones de YouTube.",
   "library.signed_out": "Inicia sesión para ver tu historial y Ver más tarde.",
   "library.history": "Historial",
   "library.watch_later": "Ver más tarde",

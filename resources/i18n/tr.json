@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "Aboneliklerinizdeki en yeni videoları görmek için oturum açın.",
   "subscriptions.empty": "Aboneliklerinizde henüz video yok.",
   "channels.empty": "Henüz hiçbir kanala abone değilsiniz.",
+  "channels.local_empty": "Hesap olmadan burada bulmak için kanallara abone olun. Ya da YouTube aboneliklerinizi görmek için oturum açın.",
   "library.signed_out": "Geçmişinizi ve Daha sonra izle listenizi görmek için oturum açın.",
   "library.history": "Geçmiş",
   "library.watch_later": "Daha sonra izle",

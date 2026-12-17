@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "Přihlaste se a uvidíte nejnovější videa svých odběrů.",
   "subscriptions.empty": "Vaše odběry zatím nemají žádná videa.",
   "channels.empty": "Zatím neodebíráte žádný kanál.",
+  "channels.local_empty": "Odebírejte kanály a najdete je zde, bez účtu. Nebo se přihlaste a uvidíte své odběry z YouTube.",
   "library.signed_out": "Přihlaste se a uvidíte historii a videa na později.",
   "library.history": "Historie",
   "library.watch_later": "Přehrát později",

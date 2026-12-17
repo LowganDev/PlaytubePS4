@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "ログインすると、登録チャンネルの最新動画が表示されます。",
   "subscriptions.empty": "登録チャンネルの動画はまだありません。",
   "channels.empty": "登録しているチャンネルはまだありません。",
+  "channels.local_empty": "チャンネルを登録すると、アカウントなしでここに表示されます。YouTube の登録チャンネルを見るにはログインしてください。",
   "library.signed_out": "ログインすると、履歴と「後で見る」が表示されます。",
   "library.history": "履歴",
   "library.watch_later": "後で見る",

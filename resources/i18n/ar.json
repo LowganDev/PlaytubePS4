@@ -71,6 +71,7 @@
   "subscriptions.signed_out": "سجّل الدخول لمشاهدة أحدث فيديوهات اشتراكاتك.",
   "subscriptions.empty": "لا توجد فيديوهات في اشتراكاتك بعد.",
   "channels.empty": "لم تشترك في أي قناة بعد.",
+  "channels.local_empty": "اشترك في قنوات لتجدها هنا دون حساب. أو سجّل الدخول لعرض اشتراكاتك على YouTube.",
   "library.signed_out": "سجّل الدخول لعرض سجلّك وقوائم التشغيل و«المشاهدة لاحقًا».",
   "library.history": "السجل",
   "library.watch_later": "المشاهدة لاحقًا",

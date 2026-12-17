@@ -56,7 +56,7 @@ TEST_CASE("channels signed in: the subscribed channels and their subscribers, th
 TEST_CASE("channels signed out: the channels followed on the console, or the invitation to sign in") {
     Shell shell;
     open(shell, app::Tab::Channels);
-    CHECK(shows(*shell.application, ui::tr("subscriptions.local_empty")));
+    CHECK(shows(*shell.application, ui::tr("channels.local_empty")));
     CHECK(shell.youtube.requestsTo("/youtubei/v1/browse").empty());
     app::LocalChannel followed;
     followed.id = "UCSJ4gkVC6NrvII8umztf0Ow";
@@ -77,7 +77,7 @@ TEST_CASE("channels: L1 and R1 go through the tabs, Channels between Subscriptio
     shell.press(Action::R1);
     shell.frames(5);
     CHECK(shows(*shell.application, ui::tr("shell.tab.channels")));
-    CHECK(shows(*shell.application, ui::tr("subscriptions.local_empty")));  // the Channels tab, signed out
+    CHECK(shows(*shell.application, ui::tr("channels.local_empty")));  // the Channels tab, signed out
     shell.press(Action::R1);
     shell.frames(5);
     CHECK(shows(*shell.application, ui::tr("library.local_empty")));
