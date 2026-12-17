@@ -39,6 +39,8 @@
   "settings.account": "Account",
   "settings.about": "About",
   "settings.version": "Version",
+  "settings.whats_new": "What's new",
+  "whats_new.none": "No release notes to show.",
   "settings.licenses": "Third-party licences",
   "settings.licenses.missing": "The licences file is missing from this installation.",
   "settings.licenses.notices": "Copyright notices",

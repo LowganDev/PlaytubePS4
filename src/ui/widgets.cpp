@@ -293,7 +293,8 @@ private:
 }  // namespace
 
 std::unique_ptr<View> makeDialog(std::string title, std::string message,
-                                 std::vector<std::pair<std::string, std::function<void()>>> buttons, int destructive) {
+                                 std::vector<std::pair<std::string, std::function<void()>>> buttons, int destructive,
+                                 std::vector<std::string> details) {
     auto overlay = std::make_unique<Stack>();
     overlay->width = SizeSpec::fill();
     overlay->height = SizeSpec::fill();
@@ -310,6 +311,26 @@ std::unique_ptr<View> makeDialog(std::string title, std::string message,
     auto* heading = card->add<Label>(std::move(title), FontStyle{theme().fontHeading, FontWeight::SemiBold});
     heading->width = SizeSpec::fill();
     heading->maxLines = 2;
+    if (!details.empty()) {
+        auto* scroll = card->add<VScroll>();
+        scroll->policy = VScroll::Policy::Nearest;
+        scroll->nearestMargin = theme().spacingM;
+        scroll->nearestBottomMargin = theme().spacingM;
+        scroll->clip = true;
+        scroll->width = SizeSpec::fill();
+        scroll->height = SizeSpec::fit();
+        scroll->maxHeight = 420;  // about eleven lines; more scroll
+        auto list = std::make_unique<Box>(Axis::Column);
+        list->width = SizeSpec::fill();
+        list->gap = theme().spacingS;
+        for (auto& line : details) {
+            auto* label = list->add<Label>(std::move(line), FontStyle{theme().fontSmall, FontWeight::Regular});
+            label->width = SizeSpec::fill();
+            label->maxLines = 0;
+            label->focusable = true;  // the pad scrolls through them
+        }
+        scroll->setContent(std::move(list));
+    }
     auto* body = card->add<Label>(std::move(message), FontStyle{theme().fontBody, FontWeight::Regular});
     body->width = SizeSpec::fill();
     body->maxLines = 0;
@@ -330,6 +351,9 @@ std::unique_ptr<View> makeDialog(std::string title, std::string message,
             }
         });
         button->setDestructive(index++ == destructive);
+        if (index == 1 && !details.empty()) {
+            overlay->remembered = button;
+        }
     }
     return overlay;
 }

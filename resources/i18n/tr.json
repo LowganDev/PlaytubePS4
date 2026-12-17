@@ -39,6 +39,8 @@
   "settings.account": "Hesap",
   "settings.about": "Hakkında",
   "settings.version": "Sürüm",
+  "settings.whats_new": "Yenilikler",
+  "whats_new.none": "Gösterilecek sürüm notu yok.",
   "settings.licenses": "Üçüncü taraf lisansları",
   "settings.licenses.missing": "Bu kurulumda lisans dosyası eksik.",
   "settings.licenses.notices": "Telif hakkı bildirimleri",

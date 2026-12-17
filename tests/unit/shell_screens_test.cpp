@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "app/changelog.hpp"
 #include "app/settings.hpp"
 #include "app/shell/chrome.hpp"
 #include "app/shell/nav_bar.hpp"
@@ -16,6 +17,7 @@
 #include "app/shell/screensaver.hpp"
 #include "app/shell/session.hpp"
 #include "core/data_dir.hpp"
+#include "core/file_io.hpp"
 #include "core/task.hpp"
 #include "core/version.hpp"
 #include "support/files.hpp"
@@ -274,6 +276,58 @@ TEST_CASE("software update: a banner at the top of the settings, focused first, 
     s.shell.press(Action::Confirm);  // the banner again: how to install it, nothing downloaded twice
     s.shell.frames(3);
     CHECK(s.shell.application->hasModal());
+    s.shell.press(Action::Back);
+    core::setDataRoot({});
+}
+
+TEST_CASE("what's new: the settings open the changelog shipped with Playtube, newest version first") {
+    SettingsShell s;
+    std::string text;
+    REQUIRE(core::readSmallFile(s.shell.session.changelogFile, 1 << 20, text) == core::ReadStatus::Ok);
+    const auto versions = app::parseChangelog(text);
+    REQUIRE(versions.size() > 1);
+    pressAnywhere(s.shell, "What's new");
+    s.shell.frames(5);
+    CHECK(s.shell.application->depth() == 2);
+    CHECK(shows(*s.shell.application, "What's new"));
+    CHECK(shows(*s.shell.application, versions[0].version));
+    CHECK(shows(*s.shell.application, versions[0].date));
+    CHECK(shows(*s.shell.application, "\xE2\x80\xA2 " + versions[0].entries[0]));
+    CHECK(shows(*s.shell.application, versions[1].version));
+    s.shell.press(Action::Back);
+    s.shell.frames(5);
+    CHECK(s.shell.application->depth() == 1);
+
+    // no changelog to read: said, nothing else
+    s.shell.session.changelogFile = s.shell.dir.path + "/none.md";
+    pressAnywhere(s.shell, "What's new");
+    s.shell.frames(5);
+    CHECK(shows(*s.shell.application, ui::tr("whats_new.none")));
+    s.shell.press(Action::Back);
+    s.shell.frames(5);
+}
+
+TEST_CASE("software update: the window before the download tells what is new in the version") {
+    SettingsShell s;
+    s.shell.youtube.publishRelease("9.0.0", std::string(150000, 'k'), "- Groups in the downloads.\n- A Channels tab.\n");
+    s.shell.session.updateUrl = s.shell.youtube.baseUrl() + "/github/latest";
+    core::setDataRoot(s.shell.dir.path);
+    s.shell.session.checkForUpdate();
+    REQUIRE(s.shell.session.update.has_value());
+    CHECK(s.shell.session.update->notes.size() == 2);
+    s.shell.application->replace(app::makeTab(s.shell.session, app::Tab::Settings));
+    s.shell.frames(5);
+    s.shell.press(Action::Confirm);  // the banner
+    s.shell.frames(3);
+    REQUIRE(s.shell.application->hasModal());
+    CHECK(shows(*s.shell.application, "\xE2\x80\xA2 Groups in the downloads."));
+    CHECK(shows(*s.shell.application, "\xE2\x80\xA2 A Channels tab."));
+    // the focus on Download: Cross downloads at once, as before
+    const auto* focused = dynamic_cast<const ui::Button*>(s.shell.application->focus().focused());
+    REQUIRE(focused != nullptr);
+    s.shell.press(Action::Confirm);
+    s.shell.frames(5);
+    CHECK(std::filesystem::exists(s.shell.dir.path + "/pkg/Playtube-9.0.0.pkg"));
     s.shell.press(Action::Back);
     core::setDataRoot({});
 }

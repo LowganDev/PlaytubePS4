@@ -1,4 +1,4 @@
-# Toolkit gallery: rows, focus moves, dialog, text field, grid screen, back
+# Toolkit gallery: rows, focus moves, dialog, text field, grid screen, back, a dialog whose notes scroll
 wait 30
 screenshot home
 press Right
@@ -37,4 +37,15 @@ screenshot grid_moved
 press Back
 wait 20
 screenshot back_home
+press Right
+press Confirm
+wait 20
+screenshot dialog_notes
+press Up
+press Up
+press Up
+wait 20
+screenshot dialog_notes_scrolled
+press Back
+wait 20
 quit

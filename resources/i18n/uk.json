@@ -39,6 +39,8 @@
   "settings.account": "Обліковий запис",
   "settings.about": "Про застосунок",
   "settings.version": "Версія",
+  "settings.whats_new": "Що нового",
+  "whats_new.none": "Немає приміток до випуску.",
   "settings.licenses": "Ліцензії сторонніх розробників",
   "settings.licenses.missing": "У цьому встановленні немає файлу ліцензій.",
   "settings.licenses.notices": "Повідомлення про авторські права",

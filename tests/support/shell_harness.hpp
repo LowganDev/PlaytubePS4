@@ -68,6 +68,7 @@ struct Shell {
         session.fixedUtcOffset = 120;
         session.licensesDir = std::string(PLAYTUBE_SOURCE_DIR) + "/resources/licenses";
         session.noticesFile = std::string(PLAYTUBE_SOURCE_DIR) + "/THIRD_PARTY_LICENSES";
+        session.changelogFile = std::string(PLAYTUBE_SOURCE_DIR) + "/CHANGELOG.md";
         application =
             std::make_unique<ui::Application>(ui::Application::Services{pool, mainQueue, metrics, nullptr});
         app::setQueueAdder([this](const youtube::Video& video) { app::addToQueue(session, video); });

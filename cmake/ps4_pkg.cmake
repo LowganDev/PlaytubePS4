@@ -37,7 +37,7 @@ function(playtube_add_ps4_pkg target)
     file(GLOB_RECURSE resource_files RELATIVE ${CMAKE_SOURCE_DIR}
         ${CMAKE_SOURCE_DIR}/resources/fonts/* ${CMAKE_SOURCE_DIR}/resources/i18n/* ${CMAKE_SOURCE_DIR}/resources/certs/*
         ${CMAKE_SOURCE_DIR}/resources/licenses/*)
-    list(APPEND files ${resource_files} resources/THIRD_PARTY_LICENSES)
+    list(APPEND files ${resource_files} resources/THIRD_PARTY_LICENSES resources/CHANGELOG.md)
     string(REPLACE ";" " " files_arg "${files}")
     file(MAKE_DIRECTORY "${stage}")
 
@@ -58,6 +58,7 @@ function(playtube_add_ps4_pkg target)
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/resources/i18n" resources/i18n
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/resources/licenses" resources/licenses
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES" resources/
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/CHANGELOG.md" resources/
         COMMAND "${tools}/PkgTool.Core" sfo_new "${sfo}"
         COMMAND "${tools}/PkgTool.Core" sfo_setentry "${sfo}" APP_TYPE --type Integer --maxsize 4 --value 1
         COMMAND "${tools}/PkgTool.Core" sfo_setentry "${sfo}" APP_VER --type Utf8 --maxsize 8 --value "${version}"

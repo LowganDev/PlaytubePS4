@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "app/changelog.hpp"
 #include "app/settings.hpp"
 #include "app/update.hpp"
 #include "app/shell/cards.hpp"
@@ -32,6 +33,8 @@ namespace playtube::app {
 namespace {
 
 constexpr std::size_t kMaxLicensesBytes = 256 * 1024;
+constexpr std::size_t kMaxChangelogBytes = 512 * 1024;
+const std::string kBullet = "\xE2\x80\xA2 ";  // "• " before a version's entry
 
 std::string accentName(const std::string& id) { return ui::tr("settings.accent." + id); }
 
@@ -267,6 +270,9 @@ public:
 
         addHeading(*column, ui::tr("settings.about"));
         column->add<ui::ValueRow>(ui::tr("settings.version"), core::version(), nullptr);
+        column->add<ui::ValueRow>(ui::tr("settings.whats_new"), "", [shared] {
+            ui::Application::current()->push(makeWhatsNew(*shared));
+        });
         column->add<ui::ValueRow>(ui::tr("settings.setup"), "", [shared] {
             ui::Application::current()->replace(makeSetup(*shared));
         });
@@ -341,10 +347,15 @@ private:
             return;
         }
         const std::string megabytes = std::to_string((release.size + 999999) / 1000000);
+        std::vector<std::string> notes;  // what is new in it, before the button that downloads it
+        for (const std::string& entry : release.notes) {
+            notes.push_back(kBullet + entry);
+        }
         ui::Application::current()->showModal(ui::makeDialog(
             ui::tr("settings.update.title", {release.version}), ui::tr("settings.update.explain", {megabytes}),
             {{ui::tr("settings.update.download"), [this, release] { later([this, release] { download(release); }); }},
-             {ui::tr("ui.cancel"), {}}}));
+             {ui::tr("ui.cancel"), {}}},
+            -1, std::move(notes)));
     }
 
     // the package to /data/pkg, its progress on the row; then how to install it
@@ -749,6 +760,45 @@ public:
     }
 };
 
+// Nouveautés: each version of the changelog shipped with Playtube, the newest first, and its entries as written
+// (in English); one focusable paragraph per entry (the pad scrolls through them).
+class WhatsNewScreen : public ShellScreen {
+public:
+    explicit WhatsNewScreen(AppSession& session) : ShellScreen(session) {
+        auto* scroll = add<ui::VScroll>();
+        scroll->policy = ui::VScroll::Policy::Nearest;
+        auto content = std::make_unique<ui::Box>(ui::Axis::Column);
+        content->padding = pagePadding();
+        content->gap = ui::theme().spacingM;
+        content->add<ui::Label>(ui::tr("settings.whats_new"), ui::FontStyle{ui::theme().fontLogo, ui::FontWeight::Bold});
+        std::string text;
+        std::vector<VersionNotes> versions;
+        if (core::readSmallFile(session_.changelogFile, kMaxChangelogBytes, text) == core::ReadStatus::Ok) {
+            versions = parseChangelog(text);
+        }
+        if (versions.empty()) {
+            content->add<Paragraph>(ui::tr("whats_new.none"));
+        }
+        for (const VersionNotes& version : versions) {
+            auto* heading = content->add<ui::Box>(ui::Axis::Row);
+            heading->gap = ui::theme().spacingM;
+            heading->crossAlign = ui::CrossAlign::Center;
+            heading->margin.top = ui::theme().spacingL;
+            heading->add<ui::Label>(version.version, ui::FontStyle{ui::theme().fontHeading, ui::FontWeight::SemiBold});
+            auto* date = heading->add<ui::Label>(version.date, bodyText());
+            date->color = ui::theme().textSecondary;
+            date->visible = !version.date.empty();
+            for (const std::string& entry : version.entries) {
+                auto* line = content->add<Paragraph>(kBullet + entry);
+                line->style = bodyText();
+                line->width = ui::SizeSpec::fixed(1400);  // lines a reader's eye can follow
+                line->color = ui::theme().text;
+            }
+        }
+        scroll->setContent(std::move(content));
+    }
+};
+
 // One licence: the texts of a component, one focusable paragraph per block (the pad scrolls through them).
 class LicenseTextScreen : public ShellScreen {
 public:
@@ -838,6 +888,8 @@ public:
 
 std::unique_ptr<ui::Screen> makeSettings(AppSession& session) { return std::make_unique<SettingsScreen>(session); }
 std::unique_ptr<ui::Screen> makeLicenses(AppSession& session) { return std::make_unique<LicensesScreen>(session); }
+
+std::unique_ptr<ui::Screen> makeWhatsNew(AppSession& session) { return std::make_unique<WhatsNewScreen>(session); }
 std::unique_ptr<ui::Screen> makeSponsorCategories(AppSession& session) {
     return std::make_unique<SponsorCategoriesScreen>(session);
 }

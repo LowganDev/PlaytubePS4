@@ -39,6 +39,8 @@
   "settings.account": "Conta",
   "settings.about": "Acerca de",
   "settings.version": "Versão",
+  "settings.whats_new": "Novidades",
+  "whats_new.none": "Não há notas de versão para mostrar.",
   "settings.licenses": "Licenças de terceiros",
   "settings.licenses.missing": "O ficheiro de licenças não existe nesta instalação.",
   "settings.licenses.notices": "Avisos de direitos autorais",

@@ -39,6 +39,8 @@
   "settings.account": "Учётная запись",
   "settings.about": "О приложении",
   "settings.version": "Версия",
+  "settings.whats_new": "Что нового",
+  "whats_new.none": "Нет заметок о выпуске.",
   "settings.licenses": "Сторонние лицензии",
   "settings.licenses.missing": "В этой установке нет файла лицензий.",
   "settings.licenses.notices": "Уведомления об авторских правах",

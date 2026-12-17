@@ -206,6 +206,7 @@ add_library(playtube_core STATIC
     src/app/gallery.cpp
     src/app/settings.cpp
     src/app/update.cpp
+    src/app/changelog.cpp
     src/app/local_library.cpp
     src/app/downloads.cpp
     src/app/crash_report.cpp
@@ -279,7 +280,8 @@ if(NOT PLATFORM_PS4)
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources/i18n $<TARGET_FILE_DIR:playtube>/resources/i18n
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources/licenses
             $<TARGET_FILE_DIR:playtube>/resources/licenses
-        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES $<TARGET_FILE_DIR:playtube>/resources/)
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES $<TARGET_FILE_DIR:playtube>/resources/
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/CHANGELOG.md $<TARGET_FILE_DIR:playtube>/resources/)
     add_dependencies(playtube playtube_resources)
 endif()
 

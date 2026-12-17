@@ -325,6 +325,7 @@ int run(const Options& options) {
         // the user's choices apply before the first frame
         session.licensesDir = resources + "/licenses";
         session.noticesFile = resources + "/THIRD_PARTY_LICENSES";
+        session.changelogFile = resources + "/CHANGELOG.md";
         const std::string uiLanguage = session.settings().language.empty() ? language : session.settings().language;
         ui::applyAccent(accentById(session.settings().accent));
         setLargeCards(session.settings().largeInterface);

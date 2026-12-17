@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/result.hpp"
 #include "core/task.hpp"
@@ -19,9 +20,10 @@ struct Release {
     std::string packageUrl;  // https only
     long long size = 0;
     std::string sha256;      // 64 lower-case hex digits, as GitHub publishes it
+    std::vector<std::string> notes;  // what is new in it: its text's entries (parseNotes)
 };
 
-// GitHub's latest release: its tag and its .pkg asset (with an https address, a size and a sha256 digest), else
+// GitHub's latest release: its tag, its notes and its .pkg asset (with an https address, a size and a sha256 digest), else
 // BadResponse.
 core::Result<Release> parseLatestRelease(std::string_view json);
 // "2.0.0" newer than "1.0.1" (dotted numbers, a v prefix accepted; anything else is never newer)

@@ -39,6 +39,8 @@
   "settings.account": "Účet",
   "settings.about": "O aplikaci",
   "settings.version": "Verze",
+  "settings.whats_new": "Novinky",
+  "whats_new.none": "Žádné poznámky k vydání.",
   "settings.licenses": "Licence třetích stran",
   "settings.licenses.missing": "V této instalaci chybí soubor s licencemi.",
   "settings.licenses.notices": "Upozornění na autorská práva",

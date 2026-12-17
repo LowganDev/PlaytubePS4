@@ -39,6 +39,8 @@
   "settings.account": "계정",
   "settings.about": "정보",
   "settings.version": "버전",
+  "settings.whats_new": "새로운 기능",
+  "whats_new.none": "표시할 릴리스 노트가 없습니다.",
   "settings.licenses": "타사 라이선스",
   "settings.licenses.missing": "이 설치에는 라이선스 파일이 없습니다.",
   "settings.licenses.notices": "저작권 고지",

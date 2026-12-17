@@ -83,6 +83,7 @@ public:
     std::function<void(const std::string& tag)> applyLanguage;
     std::string languageAtStart;  // settings().language when the app started (the UI's language until a restart)
     std::string noticesFile;      // THIRD_PARTY_LICENSES: copyright lines, credits, where the sources are
+    std::string changelogFile;    // CHANGELOG.md: what each version brought (Nouveautés)
     std::string licensesDir;      // resources/licenses: the manifest and the licence texts
 
     bool synchronous = false;  // test mode: network jobs run inline (deterministic screenshots)

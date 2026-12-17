@@ -95,10 +95,11 @@ void FakeYouTube::hideLikeCount() {
     likeCountHidden_ = true;
 }
 
-void FakeYouTube::publishRelease(std::string version, std::string package) {
+void FakeYouTube::publishRelease(std::string version, std::string package, std::string notes) {
     std::lock_guard<std::mutex> lock(mutex_);
     releaseVersion_ = std::move(version);
     releasePackage_ = std::move(package);
+    releaseNotes_ = std::move(notes);
 }
 
 FakeYouTube::FakeYouTube() {
@@ -132,7 +133,12 @@ FakeYouTube::FakeYouTube() {
         }
         net::Sha256Stream digest;
         digest.update(releasePackage_.data(), releasePackage_.size());
-        res.set_content(R"({"tag_name":")" + releaseVersion_ + R"(","assets":[{"name":"IV0001-PLTB.pkg","size":)" +
+        std::string body;  // the notes as a JSON string (they hold no quotes nor backslashes)
+        for (const char c : releaseNotes_) {
+            body += c == '\n' ? std::string("\\n") : std::string(1, c);
+        }
+        res.set_content(R"({"tag_name":")" + releaseVersion_ + R"(","body":")" + body +
+                            R"(","assets":[{"name":"IV0001-PLTB.pkg","size":)" +
                             std::to_string(releasePackage_.size()) + R"(,"digest":"sha256:)" +
                             net::hexLower(digest.finish()) + R"(","browser_download_url":")" + server_.baseUrl() +
                             R"(/github/Playtube.pkg"}]})",

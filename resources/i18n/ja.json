@@ -39,6 +39,8 @@
   "settings.account": "アカウント",
   "settings.about": "このアプリについて",
   "settings.version": "バージョン",
+  "settings.whats_new": "新機能",
+  "whats_new.none": "表示できるリリースノートはありません。",
   "settings.licenses": "サードパーティのライセンス",
   "settings.licenses.missing": "このインストールにはライセンスファイルがありません。",
   "settings.licenses.notices": "著作権表示",

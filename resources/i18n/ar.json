@@ -39,6 +39,8 @@
   "settings.account": "الحساب",
   "settings.about": "حول",
   "settings.version": "الإصدار",
+  "settings.whats_new": "الجديد",
+  "whats_new.none": "لا توجد ملاحظات إصدار لعرضها.",
   "settings.licenses": "تراخيص الأطراف الأخرى",
   "settings.licenses.missing": "ملف التراخيص غير موجود في هذا التثبيت.",
   "settings.licenses.notices": "إشعارات حقوق النشر",

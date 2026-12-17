@@ -39,6 +39,8 @@
   "settings.account": "帳戶",
   "settings.about": "關於",
   "settings.version": "版本",
+  "settings.whats_new": "新功能",
+  "whats_new.none": "沒有可顯示的版本說明。",
   "settings.licenses": "第三方授權",
   "settings.licenses.missing": "此安裝缺少授權檔案。",
   "settings.licenses.notices": "版權聲明",

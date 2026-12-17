@@ -39,6 +39,8 @@
   "settings.account": "账户",
   "settings.about": "关于",
   "settings.version": "版本",
+  "settings.whats_new": "新功能",
+  "whats_new.none": "没有可显示的版本说明。",
   "settings.licenses": "第三方许可",
   "settings.licenses.missing": "此安装缺少许可文件。",
   "settings.licenses.notices": "版权声明",

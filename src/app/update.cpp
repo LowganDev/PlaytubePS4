@@ -7,6 +7,7 @@
 #include <cctype>
 #include <vector>
 
+#include "app/changelog.hpp"
 #include "core/data_dir.hpp"
 #include "core/file_io.hpp"
 #include "core/log.hpp"
@@ -78,6 +79,7 @@ core::Result<Release> parseLatestRelease(std::string_view text) {
     if (parts(release.version).empty()) {
         return bad("a release without a version");
     }
+    release.notes = parseNotes(json::string(doc->root(), "body"));
     yyjson_val* assets = json::array(doc->root(), "assets");
     yyjson_arr_iter iter = yyjson_arr_iter_with(assets);
     while (yyjson_val* asset = assets != nullptr ? yyjson_arr_iter_next(&iter) : nullptr) {

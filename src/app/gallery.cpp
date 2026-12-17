@@ -129,6 +129,17 @@ public:
                 app->push(std::make_unique<GridScreen>());
             }
         });
+        row->add<ui::Button>("Notes", [] {  // a dialog with lines that scroll (an update's notes)
+            if (ui::Application* app = ui::Application::current()) {
+                std::vector<std::string> notes;
+                for (int i = 1; i <= 16; ++i) {
+                    notes.push_back("\xE2\x80\xA2 Entry " + std::to_string(i) +
+                                    ": a change described on one or two lines, as a changelog writes it.");
+                }
+                app->showModal(ui::makeDialog("Playtube 9.0.0", "The package (52 MB) will be downloaded.",
+                                              {{"Download", {}}, {"Cancel", {}}}, -1, std::move(notes)));
+            }
+        });
         auto* progress = controls->add<ui::ProgressBar>();
         progress->value = 0.42f;
         progress->width = ui::SizeSpec::fixed(600);

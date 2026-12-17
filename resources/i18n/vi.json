@@ -39,6 +39,8 @@
   "settings.account": "Tài khoản",
   "settings.about": "Giới thiệu",
   "settings.version": "Phiên bản",
+  "settings.whats_new": "Có gì mới",
+  "whats_new.none": "Không có ghi chú phiên bản nào để hiển thị.",
   "settings.licenses": "Giấy phép bên thứ ba",
   "settings.licenses.missing": "Bản cài đặt này thiếu tệp giấy phép.",
   "settings.licenses.notices": "Thông báo bản quyền",

@@ -85,5 +85,7 @@ std::unique_ptr<ui::Screen> makeSponsorCategories(AppSession& session);
 std::unique_ptr<ui::Screen> makeTopics(AppSession& session);
 // The third-party licences (session.licensesDir), scrolling.
 std::unique_ptr<ui::Screen> makeLicenses(AppSession& session);
+// Nouveautés: what each version brought, from the changelog shipped with Playtube.
+std::unique_ptr<ui::Screen> makeWhatsNew(AppSession& session);
 
 }  // namespace playtube::app
