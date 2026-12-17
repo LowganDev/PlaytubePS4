@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <string>
+#include <vector>
 
 #include "app/shell/chrome.hpp"
 #include "app/shell/nav_bar.hpp"
@@ -44,19 +45,26 @@ TEST_CASE("the navigation bar keeps everything on the screen in every language, 
 #include "ui/nvg_backend.hpp"
 #include "ui/theme.hpp"
 
-TEST_CASE("the navigation bar takes the same room whatever the minute the clock shows (real fonts)") {
+TEST_CASE("the navigation bar takes the same room whatever the day and the minute the clock shows (real fonts)") {
     Shell shell;
     render::Surface surface{64, 64};
     NVGcontext* vg = render::createSoftwareCanvas(surface);
     REQUIRE(vg != nullptr);
     ui::NanoVgText text(vg);
-    for (const char* language : {"fr", "en", "de", "vi"}) {
+    for (const char* language : {"fr", "en", "de", "es", "pt", "cs", "ru", "uk", "tr", "vi", "ja", "ko", "zh-Hans",
+                                 "zh-Hant", "ar"}) {
         CAPTURE(language);
         REQUIRE(text.useFont(std::string(PLAYTUBE_SOURCE_DIR) + "/resources/fonts", language, ui::theme().font));
         ui::translator().load(std::string(PLAYTUBE_SOURCE_DIR) + "/resources/i18n", language);
         float firstTab = -1;
         // 21:45, then times with other digits (the bar was laid out closer for some minutes than for others)
-        for (const std::int64_t minutes : {0, -71, -62, -57, 34, 202, 1}) {
+        std::vector<std::int64_t> times;  // every day of a week and a 28th, at minutes with other digits
+        for (const std::int64_t day : {0, 1, 2, 3, 4, 5, 6, 11}) {
+            for (const std::int64_t minute : {0, -71, -62, -57, 34, 202, 1}) {
+                times.push_back(day * 1440 + minute);
+            }
+        }
+        for (const std::int64_t minutes : times) {
             CAPTURE(minutes);
             shell.session.fixedClock = 1792266300 + minutes * 60;
             app::NavBar bar(shell.session, app::Tab::Downloads);

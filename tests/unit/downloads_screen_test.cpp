@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "app/shell/cards.hpp"
+#include "app/shell/nav_bar.hpp"
 #include "core/data_dir.hpp"
 #include "app/shell/screens.hpp"
 #include "support/shell_harness.hpp"
@@ -463,4 +464,17 @@ TEST_CASE("downloads: a Search button beside the storage line, up from the first
     shell.press(Action::Back);
     shell.frames(10);
     CHECK(shows(*shell.application, "Charlie"));
+}
+
+TEST_CASE("downloads: while a download goes on, the tab bar keeps the focus it was given") {
+    Shell shell;
+    seedGroups(shell);
+    auto* bar = findView<app::NavBar>(shell.application->root());
+    REQUIRE(bar != nullptr);
+    REQUIRE(shell.application->focus().focus(bar->currentTab()));
+    for (int i = 0; i < 4; ++i) {  // the list changes as a download reports (its progress, its end)
+        REQUIRE(shell.session.downloads().setGroup("ccccccccccc", i % 2 == 0 ? "Voyages" : ""));
+        shell.frames(40);
+        CHECK(shell.application->focus().focused() == bar->currentTab());
+    }
 }

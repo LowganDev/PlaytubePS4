@@ -463,6 +463,7 @@ private:
             }
             searchButton_->visible = !empty;
         }
+        const bool wasEmpty = emptyShown_;
         if (empty && !emptyShown_) {
             moveFocusOff(grid_);
             addMessage(*messages_, ui::tr(mode_ == Mode::Search                ? "downloads.search.none"
@@ -476,8 +477,12 @@ private:
         refreshStorage();
         grid_->visible = !empty;
         grid_->reload();
-        if (!first && !empty) {
-            focusContent(grid_);  // the first download arrived while the tab was shown
+        // the first download arrived while the tab was shown, or the focused card went: the grid. Not while the user
+        // is in the tab bar (a download in progress changes the list all the time).
+        ui::Application* app = ui::Application::current();
+        const bool inBar = app != nullptr && start_ != nullptr && app->focus().focused() == start_;
+        if (!first && !empty && (wasEmpty || !inBar)) {
+            focusContent(grid_);
         }
         markDirty();
     }
