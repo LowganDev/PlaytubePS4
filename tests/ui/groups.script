@@ -1,5 +1,6 @@
-# The Téléchargements tab with groups (tests/ui/groups.downloads): the groups' cards before the videos in none, a
-# video's choices, the groups it can go to, a group's own choices, a group opened, and a search's results
+# The Téléchargements tab with groups (tests/ui/groups.downloads): the groups' cards before the videos in none, the
+# search button (Up from the first card), a video's choices, the groups it can go to, a group's own choices, a group
+# opened, and a search's results
 wait 20
 press R1
 press R1
@@ -8,6 +9,11 @@ press R1
 press R1
 wait 10
 screenshot groups
+press Up
+wait 10
+screenshot groups_search_button
+press Down
+wait 5
 press Right
 press Right
 press Options

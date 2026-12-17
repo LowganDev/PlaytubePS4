@@ -130,15 +130,16 @@ public:
             heading->width = ui::SizeSpec::fill();
             heading->maxLines = 1;
         }
-        // the storage line, and on the tab the search beside it (Up from the first row of cards)
+        // on the tab the search, above the first card (Up from it, as the Subscriptions tab's buttons), then the
+        // storage line
         auto* top = column_->add<ui::Box>(ui::Axis::Row);
         top->gap = ui::theme().spacingL;
         top->crossAlign = ui::CrossAlign::Center;
-        storage_ = top->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
-        storage_->color = ui::theme().textSecondary;
         if (mode_ == Mode::Tab) {
             searchButton_ = top->add<ui::Button>(ui::tr("downloads.search"), [this] { later([this] { search(); }); });
         }
+        storage_ = top->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
+        storage_->color = ui::theme().textSecondary;
         messages_ = column_->add<ui::Box>(ui::Axis::Column);
         grid_ = addVideoGrid(*column_);
         auto source = std::make_unique<DownloadsSource>(*this);
