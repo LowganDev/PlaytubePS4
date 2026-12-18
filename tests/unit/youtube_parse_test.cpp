@@ -148,6 +148,15 @@ TEST_CASE("signed-in feeds: TV tiles with channel, views, date, duration") {
     }
 }
 
+TEST_CASE("the subscriptions' first page names the channels YouTube marks as having something new") {
+    const auto feed = parseTiles(fixture("tv_subscriptions.json"));
+    REQUIRE(feed.ok());
+    CHECK(feed.value().newChannels == std::vector<std::string>{"Cha\xC3\xAEne 3"});  // the tab the fixture marks
+    const auto other = parseTiles(fixture("tv_recommended.json"));
+    REQUIRE(other.ok());
+    CHECK(other.value().newChannels.empty());
+}
+
 TEST_CASE("suggestions, sponsor segments, visitor data, account name") {
     const auto suggestions = parseSuggestions(fixture("suggestions.json"));
     REQUIRE(suggestions.ok());

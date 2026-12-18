@@ -207,6 +207,7 @@ add_library(playtube_core STATIC
     src/app/settings.cpp
     src/app/update.cpp
     src/app/changelog.cpp
+    src/app/news.cpp
     src/app/local_library.cpp
     src/app/downloads.cpp
     src/app/crash_report.cpp

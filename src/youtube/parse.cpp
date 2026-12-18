@@ -839,6 +839,15 @@ core::Result<VideoPage> parseTiles(std::string_view text) {
         });
         add(page, std::move(video));
     });
+    // the subscriptions' channel tabs that YouTube marks as having something new
+    forEach(doc->root(), "tabRenderer", [&](V tab) {
+        if (json::string(at(tab, "presentationStyle"), "style") == "NEW_CONTENT" && page.newChannels.size() < 500) {
+            const std::string title = json::string(tab, "title");
+            if (!title.empty()) {
+                page.newChannels.push_back(title);
+            }
+        }
+    });
     // the page's own continuation (the list of rows), else the first one found
     for (const char* list : {"sectionListRenderer", "sectionListContinuation", "gridContinuation", "gridRenderer"}) {
         if (V section = first(doc->root(), list)) {
