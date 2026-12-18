@@ -310,6 +310,9 @@ int run(const Options& options) {
         if (const auto libraryPath = profileFile(consoleUser, "library.json")) {
             session.setLibraryFile(*libraryPath);
         }
+        if (const auto newsPath = profileFile(consoleUser, "news.json")) {  // the subscriptions' dots
+            session.setNewsFile(*newsPath);
+        }
         setProgressLookup([&session](const std::string& id) { return session.progress().percent(id); });
         setQueueAdder([&session](const youtube::Video& video) { addToQueue(session, video); });
         setBrandingSource([&session](const std::string& id,
@@ -415,6 +418,9 @@ int run(const Options& options) {
                 removeOldPackages(*folder, core::version());
             }
             session.checkForUpdate();  // the settings tab gets a dot when a newer Playtube is published
+        }
+        if (options.screen != "gallery") {
+            session.refreshLocalNews();  // signed out: the followed channels' feeds, for the Subscriptions tab's dot
         }
         PF_LOG_INFO("startup: first frame");
 

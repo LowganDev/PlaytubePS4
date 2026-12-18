@@ -102,6 +102,11 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
             press = [shared, which] { openTab(*shared, which); };
         }
         auto* view = add<NavTab>(ui::tr(tab.second), which == current, std::move(press));
+        if (which == Tab::Subscriptions) {  // a dot while something is new since the last visit
+            view->badge = [shared] { return shared->news().subscriptionsHaveNew(); };
+        } else if (which == Tab::Channels) {
+            view->badge = [shared] { return shared->news().channelsHaveNew(); };
+        }
         if (which == current) {
             current_ = view;
         }

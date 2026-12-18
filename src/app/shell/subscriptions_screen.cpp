@@ -1,4 +1,5 @@
 #include <memory>
+#include <set>
 #include <string>
 
 #include "app/shell/cards.hpp"
@@ -84,7 +85,17 @@ private:
             return;
         }
         clearMessages(*this, *messages_);
-        pages_->show(std::move(page.value()));
+        // what is new at this visit gets its dot; from now on it is seen
+        youtube::VideoPage shown = std::move(page.value());
+        session_.noteSubscriptionsFeed(shown, !local_);
+        const std::set<std::string> fresh = session_.news().visitSubscriptions();
+        for (youtube::Video& video : shown.items) {
+            video.isNew = fresh.count(video.id) > 0;
+        }
+        if (ui::Application* app = ui::Application::current()) {
+            app->root().markDirty();  // the tab's dot goes
+        }
+        pages_->show(std::move(shown));
         ui::revealChildren(*column_, 2);
         focusContent(grid_);
     }

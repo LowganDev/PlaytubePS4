@@ -11,6 +11,7 @@
 
 #include "app/downloads.hpp"
 #include "app/local_library.hpp"
+#include "app/news.hpp"
 #include "app/progress.hpp"
 #include "app/settings.hpp"
 #include "app/update.hpp"
@@ -128,6 +129,13 @@ public:
     // library.json; in memory until setLibraryFile).
     LocalLibrary& library() { return library_; }
     void setLibraryFile(const std::string& path) { library_ = LocalLibrary(path); }
+    // What is new in the subscriptions since the last visit of their tab (the dots), per profile (its news.json).
+    NewsTracker& news() { return news_; }
+    void setNewsFile(const std::string& path) { news_ = NewsTracker(path); }
+    // The subscriptions' videos as just read, on the main thread: noted, and the tabs' dots drawn again.
+    void noteSubscriptionsFeed(const youtube::VideoPage& page, bool signedIn);
+    // Signed out, at start: the followed channels' feeds read in the background (kept as when the tab reads them).
+    void refreshLocalNews();
     // Follows or stops following a channel on the console, saved; the feed made of the channels is asked anew.
     bool followLocally(const LocalChannel& channel, bool follow);
     // A video that starts playing, signed out: it goes into the console's own history (setting localHistory).
@@ -177,6 +185,7 @@ private:
     core::CancelToken closing_;
     ProgressStore progress_;
     LocalLibrary library_;
+    NewsTracker news_;
     mutable std::mutex feedMutex_;
     std::unordered_map<std::string, ChannelFeed> channelFeeds_;
     unsigned logoGeneration_ = 0;

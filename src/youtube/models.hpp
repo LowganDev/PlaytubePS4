@@ -22,6 +22,7 @@ struct Video {
     int percentWatched = -1;     // how much the account has watched (0 to 100, YouTube's), -1 unknown
     bool isShort = false;        // a Short: upright, played in the Shorts player; `thumbnail` is upright too
     bool isChannel = false;      // a channel (search results): `id` its "UC…", `thumbnail` its avatar
+    bool isNew = false;          // in the subscriptions: not seen at the last visit of their tab (a dot)
 };
 
 enum class ChannelTab { Videos, Shorts, Lives };
@@ -54,6 +55,7 @@ struct Channel {
     std::string avatar;
     std::string banner;
     std::string description;
+    bool hasNew = false;  // a subscription with something new since the last visit (a dot)
 };
 
 struct ChannelPage {

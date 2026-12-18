@@ -50,6 +50,8 @@ using First = std::function<core::Result<youtube::VideoPage>(const core::CancelT
 
 // A signed-in feed ("FEsubscriptions"…) and its next pages, with the account's token.
 First signedInFeed(AppSession& session, const char* browseId);
+// The subscriptions' feed (signed in), noted for what is new in it (the dots) once read.
+First subscriptionsFeed(AppSession& session);
 VideoPages::Fetch signedInFeedMore(AppSession& session);
 // What ✕ and □ do on a card.
 VideosSource::Action playAction(AppSession& session);

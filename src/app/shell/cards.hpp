@@ -45,6 +45,14 @@ void setBrandingSource(BrandingSource source);
 using QueueAdder = std::function<void(const youtube::Video& video)>;
 void setQueueAdder(QueueAdder adder);
 
+// A dot of the accent with a dark ring: something new since the last visit (a video, a channel). Named "new dot".
+class NewDot : public ui::View {
+public:
+    static constexpr float kSize = 20;
+    NewDot();
+    void draw(NVGcontext* vg) const override;
+};
+
 // The red bar along the bottom of a thumbnail: the part watched (YouTube's or Playtube's own, the larger).
 class WatchedBar : public ui::View {
 public:
@@ -92,6 +100,7 @@ private:
     int youtubePercent_ = -1;
     mutable int watchedPercent_ = -2;
     ui::ImageView* image_;
+    NewDot* newDot_;  // top left of the picture: new in the subscriptions
     ui::Box* squares_;                // a group's four squares, over the picture
     ui::ImageView* squareImages_[3];  // its first three videos
     WatchedBar* watched_;

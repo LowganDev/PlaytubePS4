@@ -169,7 +169,7 @@ private:
         AppSession* session = &session_;
         if (session_.account().signedIn()) {
             addRow(ui::tr("home.for_you"), signedInFeed(session_, "FEwhat_to_watch"), signedInFeedMore(session_));
-            addRow(ui::tr("shell.tab.subscriptions"), signedInFeed(session_, "FEsubscriptions"),
+            addRow(ui::tr("shell.tab.subscriptions"), subscriptionsFeed(session_),
                    signedInFeedMore(session_));
         }
         const std::vector<std::string> topics = homeTopics(session_);

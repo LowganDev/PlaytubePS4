@@ -93,6 +93,23 @@ First signedInFeed(AppSession& session, const char* browseId) {
     };
 }
 
+First subscriptionsFeed(AppSession& session) {
+    AppSession* shared = &session;
+    const First feed = signedInFeed(session, "FEsubscriptions");
+    return [shared, feed](const core::CancelToken& cancel) {
+        auto page = feed(cancel);
+        if (page.ok()) {  // noted on the main thread: the tabs' dots
+            ui::Application* app = ui::Application::current();
+            if (shared->synchronous || app == nullptr) {
+                shared->noteSubscriptionsFeed(page.value(), true);
+            } else {
+                app->mainQueue().post([shared, copy = page.value()] { shared->noteSubscriptionsFeed(copy, true); });
+            }
+        }
+        return page;
+    };
+}
+
 VideoPages::Fetch signedInFeedMore(AppSession& session) {
     AppSession* shared = &session;
     return [shared](const std::string& continuation, const core::CancelToken& cancel) {

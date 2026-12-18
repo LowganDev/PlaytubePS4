@@ -5,10 +5,12 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "app/shell/cards.hpp"
 #include "app/shell/chrome.hpp"
 #include "app/shell/nav_bar.hpp"
 #include "app/shell/screen.hpp"
@@ -58,6 +60,9 @@ public:
         // a channel followed on the console has no picture: its initial in the circle
         initial_ = round->add<ui::Label>("", ui::FontStyle{72, ui::FontWeight::SemiBold});
         initial_->color = ui::theme().textSecondary;
+        // something new since the last visit: a dot at the circle's top right (the margins leave it that corner)
+        newDot_ = round->add<NewDot>();
+        newDot_->margin = {0, 4, kPicture - 4 - NewDot::kSize, kPicture - 4 - NewDot::kSize};
         name_ = add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::SemiBold});
         name_->width = ui::SizeSpec::fixed(kCardWidth - 2 * ui::theme().spacingS);
         name_->align = ui::TextAlign::Center;
@@ -77,6 +82,7 @@ public:
         picture_->setUrl(channel.avatar);
         initial_->setText(channel.avatar.empty() ? initialOf(core::withoutEmoji(channel.name)) : std::string());
         initial_->visible = channel.avatar.empty();
+        newDot_->visible = channel.hasNew;
         name_->setText(core::withoutEmoji(channel.name.empty() ? channel.id : channel.name));
         subscribers_->setText(channel.subscribersText);
     }
@@ -117,6 +123,7 @@ private:
     bool focused_ = false;
     ui::ImageView* picture_;
     ui::Label* initial_;
+    NewDot* newDot_;
     ui::Label* name_;
     ui::Label* subscribers_;
 };
@@ -186,6 +193,7 @@ private:
             channel.id = followed.id;
             channel.name = followed.name;
             channel.avatar = followed.avatar;
+            channel.hasNew = session_.news().channelHasNew(channel.id, channel.name);
             channels.push_back(std::move(channel));
         }
         return channels;
@@ -197,8 +205,9 @@ private:
         showLoading(*this, *messages_);
         AppSession* shared = &session_;
         const core::CancelToken cancel = token_;
+        auto feedRead = std::make_shared<std::optional<youtube::VideoPage>>();  // for what is new
         run<core::Result<std::vector<youtube::Channel>>>(
-            [shared, cancel] {
+            [shared, cancel, feedRead] {
                 auto channels = shared->signedIn<std::vector<youtube::Channel>>(
                     [&](const std::string& token) { return shared->youtube().subscribedChannels(token, cancel); },
                     cancel);
@@ -210,10 +219,11 @@ private:
                     cancel);
                 if (feed.ok()) {
                     youtube::orderByNewestVideo(channels.value(), feed.value().items);
+                    *feedRead = feed.value();
                 }
                 return channels;
             },
-            [this](core::Result<std::vector<youtube::Channel>> channels) {
+            [this, feedRead](core::Result<std::vector<youtube::Channel>> channels) {
                 if (!channels.ok()) {
                     PF_LOG_WARN("channels: %s", channels.error().message.c_str());
                     if (channels.error().kind == core::ErrorKind::Unauthorized && !session_.account().signedIn()) {
@@ -229,6 +239,12 @@ private:
                     return;
                 }
                 clearMessages(*this, *messages_);
+                if (*feedRead) {
+                    session_.noteSubscriptionsFeed(**feedRead, true);
+                }
+                for (youtube::Channel& channel : channels.value()) {
+                    channel.hasNew = session_.news().channelHasNew(channel.id, channel.name);
+                }
                 showChannels(std::move(channels.value()));
                 ui::revealChildren(*column_, 2);
             });

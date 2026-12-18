@@ -121,6 +121,25 @@ QueueAdder& queueAdder() {
 
 void setQueueAdder(QueueAdder adder) { queueAdder() = std::move(adder); }
 
+NewDot::NewDot() {
+    name = "new dot";
+    width = ui::SizeSpec::fixed(kSize);
+    height = ui::SizeSpec::fixed(kSize);
+    visible = false;
+}
+
+void NewDot::draw(NVGcontext* vg) const {
+    const float r = kSize / 2;
+    nvgBeginPath(vg);
+    nvgCircle(vg, r, r, r);
+    nvgFillColor(vg, ui::nvgColor(ui::theme().background));
+    nvgFill(vg);
+    nvgBeginPath(vg);
+    nvgCircle(vg, r, r, r - 3);
+    nvgFillColor(vg, ui::nvgColor(ui::theme().accent));
+    nvgFill(vg);
+}
+
 WatchedBar::WatchedBar() {
     width = ui::SizeSpec::fill();
     height = ui::SizeSpec::fixed(5);
@@ -216,6 +235,9 @@ VideoCard::VideoCard(bool channelButton, bool compact, std::string optionsLabel)
             square->height = ui::SizeSpec::fixed(line == 0 ? squareHeight : imageHeight(compact) - kSquareGap - squareHeight);
         }
     }
+    // the picture's children stand at its bottom right: the margins take the dot to its top left
+    newDot_ = picture->add<NewDot>();
+    newDot_->margin = {0, imageWidth(compact) - 12 - NewDot::kSize, imageHeight(compact) - 12 - NewDot::kSize, 0};
     watched_ = picture->add<WatchedBar>();
     badge_ = picture->add<ui::Label>("", ui::FontStyle{ui::theme().fontSmall, ui::FontWeight::SemiBold});
     badge_->padding = {2, 8, 2, 8};
@@ -281,6 +303,7 @@ void VideoCard::showGroup(const std::string& name, const std::vector<std::string
         focus_ = 0;
     }
     group_ = true;
+    newDot_->visible = false;
     squares_->visible = true;
     image_->visible = false;
     for (std::size_t i = 0; i < 3; ++i) {
@@ -305,6 +328,7 @@ void VideoCard::show(const youtube::Video& video) {
     group_ = false;
     squares_->visible = false;
     image_->visible = true;
+    newDot_->visible = video.isNew;
     image_->setUrl(video.thumbnail);
     title_->setText(core::withoutEmoji(video.title));
     // a playlist: its owner (or "Playlist"), when it was updated, its size in the corner

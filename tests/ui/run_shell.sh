@@ -3,7 +3,8 @@
 # Usage: run_shell.sh <playtube> <playtube_imgdiff> <fake_youtube> <script> <references-dir> <output-dir>
 #            ["fake_youtube options"] ["playtube options"]
 # tests/ui/<script>.account starts it signed in; tests/ui/<script>.fake holds fake_youtube options;
-# tests/ui/<script>.downloads lists downloads it starts with (seed_downloads.sh)
+# tests/ui/<script>.downloads lists downloads it starts with (seed_downloads.sh); tests/ui/<script>.news is the
+# profile's news.json (the subscriptions' videos already seen)
 set -euo pipefail
 playtube=$1 imgdiff=$2 fake=$3 script=$4 refs=$5 out=$6
 fakeOptions=${7:-}
@@ -16,6 +17,8 @@ if [ -z "$fakeOptions" ] && [ -f "$fakeFile" ]; then fakeOptions=$(cat "$fakeFil
 rm -rf "$out"
 mkdir -p "$out/data"
 if [ -f "$account" ]; then cp "$account" "$out/data/account.json"; fi
+news="$here/$(basename "$script" .script).news"
+if [ -f "$news" ]; then cp "$news" "$out/data/news.json"; fi
 # shellcheck disable=SC2086
 "$fake" --url-file "$out/url" $fakeOptions > /dev/null &
 server=$!

@@ -1,4 +1,5 @@
-# Signed in (tests/ui/signed.account): the home's feeds, the subscriptions, the library and its playlists, a
+# Signed in (tests/ui/signed.account; tests/ui/signed.news: nothing seen yet, so the dots of what is new show): the
+# home's feeds, the subscriptions, the library and its playlists, a
 # playlist, the player's icon row with J'aime, Je n'aime pas, Enregistrer and S'abonner (the focus on J'aime)
 wait 20
 screenshot signed_home

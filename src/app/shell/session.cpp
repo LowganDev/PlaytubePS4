@@ -1,5 +1,7 @@
 #include "app/shell/session.hpp"
 
+#include "app/shell/local_feed.hpp"
+
 #include <algorithm>
 #include <ctime>
 #include <utility>
@@ -396,6 +398,40 @@ void AppSession::setChannelFeed(const std::string& channelId, std::vector<youtub
         channelFeeds_.clear();  // (channels followed and dropped over a long session)
     }
     channelFeeds_[channelId] = {std::move(videos), now};
+}
+
+void AppSession::noteSubscriptionsFeed(const youtube::VideoPage& page, bool signedIn) {
+    std::optional<std::vector<std::string>> marks;
+    if (signedIn) {
+        marks = page.newChannels;
+    }
+    const unsigned before = news_.generation();
+    news_.noteFeed(page.items, std::move(marks));
+    if (news_.generation() != before) {
+        if (ui::Application* app = ui::Application::current()) {
+            app->root().markDirty();  // the tabs' dots, wherever they are
+            app->requestRedraw();
+        }
+    }
+}
+
+void AppSession::refreshLocalNews() {
+    if (account_.signedIn() || library_.channels().empty()) {
+        return;
+    }
+    const First first = localSubscriptionsFeed(*this);
+    const auto done = [this](core::Result<youtube::VideoPage> page) {
+        if (page.ok()) {
+            noteSubscriptionsFeed(page.value(), false);
+        }
+    };
+    ui::Application* app = ui::Application::current();
+    if (synchronous || app == nullptr) {
+        done(first(core::CancelToken{}));
+        return;
+    }
+    core::runAsync<core::Result<youtube::VideoPage>>(app->pool(), app->mainQueue(),
+                                                    [first] { return first(core::CancelToken{}); }, done);
 }
 
 }  // namespace playtube::app
