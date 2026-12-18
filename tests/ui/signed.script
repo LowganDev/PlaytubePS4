@@ -31,6 +31,7 @@ screenshot signed_playlist
 press Confirm
 wait 30
 press Down
+press Down
 press Right
 wait 10
 screenshot signed_player_row

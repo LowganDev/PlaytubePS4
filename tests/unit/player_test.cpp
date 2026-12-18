@@ -12,6 +12,7 @@
 #include "app/shell/chrome.hpp"
 #include "app/shell/player_settings.hpp"
 #include "app/shell/screens.hpp"
+#include "app/shell/segment_bar.hpp"
 #include "app/shell/trickplay_preview.hpp"
 #include "support/shell_harness.hpp"
 #include "ui/image_view.hpp"
@@ -55,6 +56,17 @@ std::vector<std::string> rowLabels(Shell& shell) {
         labels.push_back(icon->label());
     }
     return labels;
+}
+
+// the player's timeline when it has the focus, else null
+app::SegmentBar* focusedTimeline(Shell& shell) {
+    return dynamic_cast<app::SegmentBar*>(shell.application->focus().focused());
+}
+
+app::SegmentBar* timelineOf(Shell& shell) {
+    std::vector<app::SegmentBar*> all;
+    findViews<app::SegmentBar>(*shell.application->top(), all);
+    return all.empty() ? nullptr : all.front();
 }
 
 ui::IconButton* focusedIcon(Shell& shell) {
@@ -183,6 +195,7 @@ TEST_CASE("player: ↓ puts the focus on Play/Pause, → moves along the row, �
     shell.frames(10);
     REQUIRE(picture(shell));
     CHECK(focusedIcon(shell) == nullptr);  // the bar shows, the row waits
+    shell.press(Action::Down);  // the timeline first (1.7), then the row
     shell.press(Action::Down);
     REQUIRE(focusedIcon(shell) != nullptr);
     CHECK(focusedIcon(shell)->label() == "Play");  // paused on its first picture in tests
@@ -209,6 +222,7 @@ TEST_CASE("player: ↓ puts the focus on Play/Pause, → moves along the row, �
     CHECK(shows(*shell.application, "0:00"));
     CHECK(focusedIcon(shell) == nullptr);
     // ✕ on Play plays: the icon and its name become Pause, and back
+    shell.press(Action::Down);  // the timeline, then the row
     shell.press(Action::Down);
     shell.press(Action::Confirm);
     REQUIRE(focusedIcon(shell) != nullptr);
@@ -232,6 +246,7 @@ TEST_CASE("player: \xE2\x86\x93 from the row opens the suggestions; \xE2\x86\x91
     shell.frames(10);
     REQUIRE(picture(shell));
     CHECK_FALSE(shows(*shell.application, "Suggestions"));
+    shell.press(Action::Down);  // the timeline first (1.7), then the row
     shell.press(Action::Down);
     REQUIRE(focusedIcon(shell) != nullptr);
     shell.press(Action::Down);  // from the row: the related videos, the focus on the first
@@ -376,6 +391,7 @@ TEST_CASE("player: Settings opens its panel, the values shown; \xE2\x97\x8B goes
     app::openVideo(shell.session, "dQw4w9WgXcQ");
     shell.frames(10);
     REQUIRE(picture(shell));
+    shell.press(Action::Down);  // the timeline first (1.7), then the row
     shell.press(Action::Down);
     for (int i = 0; i < 5; ++i) {
         shell.press(Action::Right);
@@ -579,7 +595,8 @@ TEST_CASE("player: \xE2\x97\x8B or \xE2\x86\x91 on the row hides the bar at once
     app::openVideo(shell.session, "dQw4w9WgXcQ");
     shell.frames(10);
     REQUIRE(picture(shell));
-    shell.press(Action::Down);
+    shell.press(Action::Down);  // the timeline
+    shell.press(Action::Down);  // the row
     shell.press(Action::Confirm);  // Play: the bar would hide by itself only after its delay
     REQUIRE(focusedIcon(shell) != nullptr);
     CHECK(shows(*shell.application, "Demo"));
@@ -588,12 +605,16 @@ TEST_CASE("player: \xE2\x97\x8B or \xE2\x86\x91 on the row hides the bar at once
     CHECK(focusedIcon(shell) == nullptr);
     CHECK_FALSE(shows(*shell.application, "Demo"));  // hidden now, not 4 s later
     CHECK(shell.application->videoSource() != nullptr);
-    shell.press(Action::Down);  // the row again
+    shell.press(Action::Down);  // the timeline, then the row again
+    shell.press(Action::Down);
     REQUIRE(focusedIcon(shell) != nullptr);
     CHECK(shows(*shell.application, "Demo"));
+    shell.press(Action::Up);  // one level up: the timeline (1.7), then everything hides
+    CHECK(focusedTimeline(shell) != nullptr);
     shell.press(Action::Up);
     picture(shell);
     CHECK(focusedIcon(shell) == nullptr);
+    CHECK(focusedTimeline(shell) == nullptr);
     CHECK_FALSE(shows(*shell.application, "Demo"));
     CHECK(shell.application->videoSource() != nullptr);
     shell.press(Action::Back);  // on the video: it leaves
@@ -612,6 +633,7 @@ TEST_CASE("player: no white frame grows around the video when it opens, nor when
         CHECK_FALSE(shell.application->focusRingShown());
     }
     REQUIRE(picture(shell));
+    shell.press(Action::Down);  // the timeline first (1.7), then the row
     shell.press(Action::Down);
     REQUIRE(focusedIcon(shell) != nullptr);
     shell.press(Action::Back);  // the bar hides: the focus is on the video itself
@@ -629,6 +651,7 @@ TEST_CASE("player: playing, the bar stays past its delay while the row has the f
     app::openVideo(shell.session, "dQw4w9WgXcQ");
     shell.frames(10);
     REQUIRE(picture(shell));
+    shell.press(Action::Down);  // the timeline first (1.7), then the row
     shell.press(Action::Down);
     shell.press(Action::Confirm);  // Play: it plays
     REQUIRE(focusedIcon(shell) != nullptr);
@@ -659,6 +682,7 @@ TEST_CASE("player: with the next video's card shown and the row focused, ◯ can
     REQUIRE(picture(shell));
     picture(shell);
     REQUIRE(shows(*shell.application, "Up next"));
+    shell.press(Action::Down);  // the timeline first (1.7), then the row
     shell.press(Action::Down);
     REQUIRE(focusedIcon(shell) != nullptr);
     shell.press(Action::Back);  // the card first
@@ -827,6 +851,13 @@ TEST_CASE("player: From the start after Play when resumed; the queue before Chan
         CHECK(shows(*shell.application, "LIVE"));
         CHECK_FALSE(showsSomewhere(*shell.application, "Ends at"));
         CHECK_FALSE(showsSomewhere(*shell.application, "0:00"));
+        shell.press(Action::Down);  // a live has no timeline: the icons at once
+        CHECK(focusedTimeline(shell) == nullptr);
+        REQUIRE(focusedIcon(shell) != nullptr);
+        shell.press(Action::Up);  // and back to the video alone
+        CHECK(focusedIcon(shell) == nullptr);
+        CHECK(focusedTimeline(shell) == nullptr);
+        CHECK(shell.application->videoSource() != nullptr);
         shell.press(Action::Down);
         pressAnywhere(shell, "Live chat");
         REQUIRE(shell.application->hasModal());
@@ -1331,4 +1362,86 @@ TEST_CASE("player: signed in, Like keeps a count when YouTube gives none: Return
     const Labels labels = rowLabels(shell);
     REQUIRE(labels.size() >= 2);
     CHECK(labels[1] == "Like \xC2\xB7 19M");
+}
+
+namespace {
+
+void openDemo(Shell& shell) {
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+}
+
+}  // namespace
+
+TEST_CASE("player: Down selects the timeline, Down again the icons, Up climbs back one level at a time") {
+    Shell shell;
+    openDemo(shell);
+    shell.press(Action::Down);
+    REQUIRE(focusedTimeline(shell) != nullptr);
+    CHECK(focusedTimeline(shell)->selected());
+    CHECK(shows(*shell.application, "Demo"));  // the bar shows with it
+    shell.press(Action::Down);
+    REQUIRE(focusedIcon(shell) != nullptr);
+    CHECK_FALSE(timelineOf(shell)->selected());
+    shell.press(Action::Up);
+    CHECK(focusedTimeline(shell) != nullptr);
+    shell.press(Action::Up);
+    picture(shell);
+    CHECK(focusedTimeline(shell) == nullptr);
+    CHECK(focusedIcon(shell) == nullptr);
+    CHECK_FALSE(shows(*shell.application, "Demo"));
+    shell.press(Action::Up);  // on the video alone, Up selects the timeline too
+    CHECK(focusedTimeline(shell) != nullptr);
+}
+
+TEST_CASE("player: on the selected timeline, Left and Right seek and the bar stays past its delay") {
+    Shell shell;
+    openDemo(shell);
+    shell.press(Action::Down);
+    REQUIRE(focusedTimeline(shell) != nullptr);
+    shell.press(Action::Confirm);  // play / pause, as on the video
+    shell.press(Action::Right);
+    CHECK(focusedTimeline(shell) != nullptr);  // Right seeks, it does not move the focus
+    shell.frames(300);  // 5 s, more than the bar's 4 s
+    picture(shell);
+    CHECK(focusedTimeline(shell) != nullptr);
+    CHECK(shows(*shell.application, "Demo"));
+}
+
+TEST_CASE("player: Circle on the timeline or the icons hides everything and the video goes on; on the video it leaves") {
+    Shell shell;
+    openDemo(shell);
+    shell.press(Action::Down);
+    REQUIRE(focusedTimeline(shell) != nullptr);
+    shell.press(Action::Back);
+    picture(shell);
+    CHECK(focusedTimeline(shell) == nullptr);
+    CHECK_FALSE(shows(*shell.application, "Demo"));
+    CHECK(shell.application->videoSource() != nullptr);
+    shell.press(Action::Down);
+    shell.press(Action::Down);
+    REQUIRE(focusedIcon(shell) != nullptr);
+    shell.press(Action::Back);
+    picture(shell);
+    CHECK(focusedIcon(shell) == nullptr);
+    CHECK(shell.application->videoSource() != nullptr);
+    shell.press(Action::Back);  // on the video alone: it leaves
+    CHECK(shell.application->videoSource() == nullptr);
+}
+
+TEST_CASE("player: the part already loaded shows without pre-load") {
+    Shell shell;
+    REQUIRE(shell.session.settings().preloadMinutes == 0);
+    openDemo(shell);
+    shell.press(Action::Down);
+    for (int i = 0; i < 30; ++i) {
+        picture(shell);
+        shell.frames(1);
+    }
+    REQUIRE(timelineOf(shell) != nullptr);
+    CHECK(timelineOf(shell)->loadedUntil() > 0);
 }

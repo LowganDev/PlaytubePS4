@@ -26,6 +26,7 @@
 #include "app/shell/description_panel.hpp"
 #include "app/shell/screen.hpp"
 #include "app/shell/screens.hpp"
+#include "app/shell/segment_bar.hpp"
 #include "net/http.hpp"
 #include "core/file_io.hpp"
 #include "core/data_dir.hpp"
@@ -70,9 +71,6 @@ constexpr float kAvatar = 42;        // the channel's initial in a circle
 constexpr float kTimesSize = 26;     // the times line
 constexpr float kRowTop = 51;        // above the icons: room for the focused one's name
 constexpr float kIconGap = 21;
-constexpr float kTrack = 6;          // the progress track's thickness
-constexpr float kHead = 21;          // the round head at the position
-constexpr float kProgressHeight = 24;
 // The gradient, 560 px in all: transparent to 65 % before the title (white text must read over a white picture),
 // to 85 % under the channel line, then to 94 % at the bottom
 constexpr int kShadeTop = 140;
@@ -82,94 +80,8 @@ constexpr std::uint8_t kShadeAtTitle = 0xA6;
 constexpr std::uint8_t kShadeAtChannel = 0xD9;
 constexpr std::uint8_t kShadeAtBottom = 0xF0;
 constexpr std::uint8_t kShadeWhole = 0xD0;     // over the whole picture while the suggestions show
-const ui::Color kPlayedColor{0xFF, 0x00, 0x33, 0xFF};   // YouTube red: the part played and the head
-const ui::Color kSegmentColor{0xF5, 0xC5, 0x18, 0xFF};  // SponsorBlock
-const ui::Color kShadeColor{0x07, 0x07, 0x08, 0xFF};    // the gradient and the chapters' gaps
+const ui::Color kShadeColor{0x07, 0x07, 0x08, 0xFF};    // the gradient
 const ui::Color kAvatarColor{0x5B, 0x61, 0x70, 0xFF};
-
-// The progress bar: a thin track, the part played and its round head in red, the SponsorBlock segments in yellow,
-// a gap where each chapter begins.
-class SegmentBar : public ui::View {
-public:
-    SegmentBar() { height = ui::SizeSpec::fixed(kProgressHeight); }
-    // `loadedUntil`: the video is read up to there (0: not shown)
-    void set(double position, double duration, const std::vector<youtube::Segment>& segments, double loadedUntil = 0) {
-        // The position moves at every frame, the bar's head a pixel every second or so: drawn again only when the
-        // head moves (a redraw is the whole bar with its shade, 21 ms on the console while a video decodes).
-        const int pixel = progressPixel(position, duration, frame.width);
-        // the loaded part by steps of 8 px: it grows all the time, and a redraw is the whole bar
-        const int loadedPixel = loadedUntil > 0 ? progressPixel(loadedUntil, duration, frame.width) / 8 * 8 : 0;
-        const bool same = duration == duration_ && segments.size() == segments_.size() && loadedPixel == loadedPixel_;
-        position_ = position;
-        loadedUntil_ = loadedUntil;
-        if (same && pixel == pixel_ && pixel >= 0) {
-            return;
-        }
-        pixel_ = pixel;
-        loadedPixel_ = loadedPixel;
-        duration_ = duration;
-        segments_ = segments;
-        markDirty();
-    }
-    // where chapters begin: a gap in the bar at each (none at 0)
-    void setChapters(std::vector<double> starts) {
-        chapters_ = std::move(starts);
-        markDirty();
-    }
-    void draw(NVGcontext* vg) const override {
-        const float top = (frame.height - kTrack) / 2;
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, 0, top, frame.width, kTrack, kTrack / 2);
-        nvgFillColor(vg, nvgRGBA(0xFF, 0xFF, 0xFF, 0x47));  // 28 %
-        nvgFill(vg);
-        if (duration_ <= 0) {
-            return;
-        }
-        const auto at = [this](double seconds) {
-            return static_cast<float>(std::min(1.0, std::max(0.0, seconds / duration_))) * frame.width;
-        };
-        for (const youtube::Segment& segment : segments_) {
-            nvgBeginPath(vg);
-            nvgRect(vg, at(segment.start), top, std::max(2.0f, at(segment.end) - at(segment.start)), kTrack);
-            nvgFillColor(vg, ui::nvgColor(kSegmentColor));
-            nvgFill(vg);
-        }
-        const float played = at(position_);
-        if (loadedPixel_ > static_cast<int>(played)) {  // what is loaded ahead of the position: a lighter track
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, played, top, static_cast<float>(loadedPixel_) - played, kTrack, kTrack / 2);
-            nvgFillColor(vg, nvgRGBA(0xFF, 0xFF, 0xFF, 0x73));  // 45 % over the track's 28 %
-            nvgFill(vg);
-        }
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, 0, top, played, kTrack, kTrack / 2);
-        nvgFillColor(vg, ui::nvgColor(kPlayedColor));
-        nvgFill(vg);
-        // chapters: a dark gap where each one begins (the bar reads as parts, as on YouTube)
-        for (double start : chapters_) {
-            if (start <= 0 || start >= duration_) {
-                continue;
-            }
-            nvgBeginPath(vg);
-            nvgRect(vg, at(start) - 2, top, 4, kTrack);
-            nvgFillColor(vg, ui::nvgColor(kShadeColor));
-            nvgFill(vg);
-        }
-        nvgBeginPath(vg);
-        nvgCircle(vg, played, frame.height / 2, kHead / 2);
-        nvgFillColor(vg, ui::nvgColor(kPlayedColor));
-        nvgFill(vg);
-    }
-
-private:
-    double position_ = -1;
-    double duration_ = 0;
-    int pixel_ = -1;  // where the head was drawn
-    double loadedUntil_ = 0;
-    int loadedPixel_ = 0;  // where the loaded part ends
-    std::vector<youtube::Segment> segments_;
-    std::vector<double> chapters_;
-};
 
 // The dark gradient the bar stands on, at the bottom of the screen (no panel behind the bar): three fades baked once
 // (ui::drawVerticalFade), drawn as pictures.
@@ -520,8 +432,11 @@ private:
             shade_->visible = shown;
             markDirty();
         }
-        if (!shown) {  // the suggestions go with the bar
+        if (!shown) {  // the suggestions go with the bar, the timeline's focus with it
             closeSuggestions(false);
+            if (ui::Application* app = ui::Application::current(); app != nullptr && timelineFocused()) {
+                app->focus().focus(this);
+            }
         }
     }
 
@@ -567,7 +482,7 @@ private:
         }
         preview_->update(seek_.pending(), position, state.duration, lastDirection_, clockText(position));
         progress_->set(position, state.duration, segments_,
-                       preload_ ? (state.loadedToEnd ? state.duration : state.loadedUntil) : 0);
+                       state.loadedToEnd ? state.duration : state.loadedUntil);  // what is read ahead, always
     }
 
     // ---- the icon row, always part of the bar. Left: Pause/Lecture, Depuis le début, J'aime, Je n'aime pas, Chat en
@@ -822,13 +737,31 @@ private:
         markDirty();
     }
 
-    // ◯ or ↑ on the row: back to the video with nothing over it, at once
-    void hideRow() {
-        if (ui::Application* app = ui::Application::current(); app != nullptr && rowFocused()) {
+    // ◯ on the timeline or the row, ↑ on the timeline: back to the video with nothing over it, at once
+    void hideControls() {
+        if (ui::Application* app = ui::Application::current(); app != nullptr && (rowFocused() || timelineFocused())) {
             app->focus().focus(this);
         }
         barUntil_ = 0;
         setBarShown(false);
+        markDirty();
+    }
+
+    // the timeline level (between the video and the icons): selected, Left / Right seek as on the video
+    bool timelineFocused() const {
+        ui::Application* app = ui::Application::current();
+        return app != nullptr && app->focus().focused() == progress_;
+    }
+
+    void focusTimeline() {
+        if (!progress_->visible) {  // a live has no timeline: the icons
+            focusRow();
+            return;
+        }
+        showBar();
+        if (ui::Application* app = ui::Application::current()) {
+            app->focus().focus(progress_);
+        }
         markDirty();
     }
 
@@ -1455,14 +1388,16 @@ private:
                 closeSuggestions(true);
                 return true;
             }
-            if (rowFocused()) {
-                hideRow();
+            if (rowFocused() || timelineFocused()) {
+                hideControls();
                 return true;
             }
             return false;  // the application pops the player
         });
     }
 
+    // The levels, from the video down: the timeline, the icons, the suggestions. ↓ one level down, ↑ one level up
+    // (from the timeline: the video alone); on the video alone both select the timeline. Shorts: the next Short.
     bool upOrDown(int direction) {
         if (suggestionsFocused()) {
             if (direction < 0) {
@@ -1470,16 +1405,22 @@ private:
             }
             showBar();
         } else if (rowFocused()) {
-            // ↓: the suggestions under the row (else the focus stays in it); ↑: the row and the bar hide
+            // ↓: the suggestions under the row (else the focus stays in it); ↑: the timeline
             if (direction < 0) {
-                hideRow();
+                progress_->visible ? focusTimeline() : hideControls();  // a live has no timeline
             } else if (!openSuggestions()) {
                 showBar();
+            }
+        } else if (timelineFocused()) {
+            if (direction < 0) {
+                hideControls();
+            } else {
+                focusRow();
             }
         } else if (shorts_) {
             nextShort(direction);
         } else {
-            focusRow();
+            focusTimeline();
         }
         return true;
     }
@@ -1928,8 +1869,9 @@ private:
         }
         if (bar_->visible) {
             refreshBar(state);
-            if (t > barUntil_ && !state.paused && !seek_.pending() && !rowFocused() && !suggestionsFocused()) {
-                setBarShown(false);  // not while the row or a suggestion has the focus
+            if (t > barUntil_ && !state.paused && !seek_.pending() && !rowFocused() && !suggestionsFocused() &&
+                !timelineFocused()) {
+                setBarShown(false);  // not while the timeline, the row or a suggestion has the focus
             }
         }
         if (!bar_->visible) {  // no preview without its bar

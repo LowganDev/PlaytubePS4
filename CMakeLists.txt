@@ -229,6 +229,7 @@ add_library(playtube_core STATIC
     src/app/shell/trickplay_preview.cpp
     src/app/shell/watch_history.cpp
     src/app/shell/player_screen.cpp
+    src/app/shell/segment_bar.cpp
     src/app/shell/player_settings.cpp
     src/app/shell/row_screens.cpp
     src/app/shell/licenses.cpp
