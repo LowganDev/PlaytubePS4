@@ -197,6 +197,7 @@ class SettingsScreen : public ShellScreen {
 public:
     // `page`: the tab (the categories' cards), or one category's rows, pushed over it
     SettingsScreen(AppSession& session, SettingsPage page) : ShellScreen(session), page_(page) {
+        pages().push_back(this);
         auto* scroll = add<ui::VScroll>();
         scroll->policy = ui::VScroll::Policy::Nearest;
         auto content = std::make_unique<ui::Box>(ui::Axis::Column);
@@ -240,6 +241,8 @@ public:
 
     // a download this page started stops with it (its token): the others must not wait for it
     ~SettingsScreen() override {
+        auto& all = pages();
+        all.erase(std::remove(all.begin(), all.end(), this), all.end());
         if (downloadOwner_ && session_.updateProgress.downloading) {
             session_.updateProgress = UpdateProgress{};
         }
@@ -524,7 +527,7 @@ private:
         }
         session_.updateProgress = UpdateProgress{true, 0, false};
         downloadOwner_ = true;
-        showProgress(0);
+        refreshAllUpdates();
         const net::HttpClient* http = &session_.http();
         const std::string target = *path;
         const core::CancelToken token = token_;
@@ -540,7 +543,7 @@ private:
                             app->mainQueue().post([this, token, now] {
                                 if (!token.cancelled() && session_.updateProgress.downloading) {
                                     session_.updateProgress.percent = now;
-                                    showProgress(now);
+                                    refreshAllUpdates();
                                 }
                             });
                         }
@@ -551,14 +554,26 @@ private:
                 session_.updateProgress.downloading = false;
                 if (!done.ok()) {
                     PF_LOG_WARN("update: %s", done.error().message.c_str());
-                    refreshUpdate();
+                    refreshAllUpdates();
                     ui::Application::current()->toast(ui::tr("settings.update.failed"));
                     return;
                 }
                 session_.updateProgress.ready = true;
-                refreshUpdate();
+                refreshAllUpdates();
                 showInstall(release);
             });
+    }
+
+    // every settings page alive (main thread): a download one of them started shows on all of them (the banner's
+    // on the About row, and back)
+    static std::vector<SettingsScreen*>& pages() {
+        static std::vector<SettingsScreen*> all;
+        return all;
+    }
+    static void refreshAllUpdates() {
+        for (SettingsScreen* page : pages()) {
+            page->refreshUpdate();
+        }
     }
 
     void showInstall(const Release& release) {

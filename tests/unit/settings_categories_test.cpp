@@ -45,6 +45,20 @@ std::vector<ui::View*> categoryCards(Shell& shell) {
     return all;
 }
 
+// the row of the page on top whose name is `label`
+ui::ValueRow* valueRow(Shell& shell, const std::string& label) {
+    std::vector<ui::ValueRow*> rows;
+    findViews<ui::ValueRow>(*shell.application->top(), rows);
+    for (ui::ValueRow* row : rows) {
+        std::vector<std::string> all;
+        texts(*row, all);
+        if (!all.empty() && all.front() == label) {
+            return row;
+        }
+    }
+    return nullptr;
+}
+
 std::string firstText(ui::View& view) {
     std::vector<std::string> all;
     texts(view, all);
@@ -216,5 +230,36 @@ TEST_CASE("settings: an update download left with its page can be started again 
     shell.press(Action::Confirm);
     CHECK(shell.application->hasModal());  // the download can be asked again
     shell.press(Action::Back);
+    core::setDataRoot({});
+}
+
+TEST_CASE("settings: a download started from the cards' banner shows its progress and its end on About too") {
+    Shell shell;
+    shell.youtube.publishRelease("9.0.0", std::string(150000, 'k'));
+    shell.session.updateUrl = shell.youtube.baseUrl() + "/github/latest";
+    core::setDataRoot(shell.dir.path);
+    shell.session.checkForUpdate();
+    openSettings(shell);
+    shell.youtube.holdPackage(true);
+    shell.session.synchronous = false;  // the download runs on its own thread, held by the fake
+    ui::View* banner = anyNamed(shell.application->root(), "update banner");
+    REQUIRE(banner != nullptr);
+    REQUIRE(shell.application->focus().focus(banner));
+    shell.press(Action::Confirm);
+    pressInDialog(shell, "Download");
+    REQUIRE(shell.session.updateProgress.downloading);
+    openSettingsPage(shell, "About");
+    ui::ValueRow* row = valueRow(shell, "Software update");
+    REQUIRE(row != nullptr);
+    CHECK(row->value() == "Downloading\xE2\x80\xA6 0%");
+    shell.youtube.holdPackage(false);
+    for (int i = 0; i < 300 && !shell.session.updateProgress.ready; ++i) {
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(shell.session.updateProgress.ready);
+    shell.frames(3);
+    CHECK(row->value() == "Ready to install");
+    shell.session.synchronous = true;
     core::setDataRoot({});
 }
