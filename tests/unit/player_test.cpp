@@ -219,8 +219,10 @@ TEST_CASE("player: ↓ puts the focus on Play/Pause, → moves along the row, �
     shell.press(Action::Back);  // leaves the row, not the player
     CHECK(focusedIcon(shell) == nullptr);
     CHECK(shell.application->videoSource() != nullptr);
-    shell.press(Action::Right);  // seeks again
+    shell.press(Action::Right);  // seeks again, 2 s a press: to the clip's last second
+    shell.press(Action::Right);
     CHECK(shows(*shell.application, "0:03"));
+    shell.press(Action::Left);
     shell.press(Action::Left);
     CHECK(shows(*shell.application, "0:00"));
     CHECK(focusedIcon(shell) == nullptr);
@@ -1203,6 +1205,62 @@ TEST_CASE("player: a video's chapters show their title in the bar") {
     shell.press(Action::Back);
 }
 
+// issue #24: Left / Right fine (2 s), L1 / R1 the 10 s jumps, L2 / R2 the chapters (L1 / R1's before 1.7.1)
+TEST_CASE("player: L2 / R2 go to the previous / next chapter, L1 / R1 move 10 s") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.youtube.setChapters({{0, "Intro"}, {2000, "Middle"}, {3000, "End"}});  // milliseconds
+    shell.session.settings().sponsorBlock = false;  // the fake's segment 0-5 s would skip the 4 s clip to its end
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    // the bar follows a chapter seek at the next picture (as on the console, where every frame asks for one)
+    shell.press(Action::R2);  // from the clip's first second (it plays in real time): the next chapter
+    picture(shell);
+    CHECK(shows(*shell.application, "0:02"));
+    CHECK(showsSomewhere(*shell.application, "Middle"));
+    shell.press(Action::R2);
+    picture(shell);
+    CHECK(shows(*shell.application, "0:03"));
+    CHECK(showsSomewhere(*shell.application, "End"));
+    shell.press(Action::L2);  // within the first 3 s of End: the chapter before it
+    picture(shell);
+    CHECK(shows(*shell.application, "0:02"));
+    CHECK(showsSomewhere(*shell.application, "Middle"));
+    shell.press(Action::R1);
+    CHECK(shows(*shell.application, "0:03"));  // 10 s on, held at the clip's last second
+    shell.press(Action::L1);
+    CHECK(shows(*shell.application, "0:00"));
+    shell.press(Action::Back);
+}
+
+// held, L2 / R2 go on one chapter at a time, about two a second (at the repeat's pace they would all go by at once)
+TEST_CASE("player: R2 held goes one chapter at a time, about two a second") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.youtube.setChapters({{0, "Intro"}, {2000, "Middle"}, {3000, "End"}});  // milliseconds
+    shell.session.settings().sponsorBlock = false;  // the fake's segment 0-5 s would skip the 4 s clip to its end
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.hold(Action::R2);
+    picture(shell);
+    CHECK(shows(*shell.application, "0:02"));
+    shell.repeat(Action::R2);  // 80 ms later: too soon for the next one
+    picture(shell);
+    CHECK(shows(*shell.application, "0:02"));
+    shell.frames(30);  // half a second held
+    shell.repeat(Action::R2);
+    picture(shell);
+    CHECK(shows(*shell.application, "0:03"));
+    shell.release(Action::R2);
+    shell.press(Action::Back);
+}
+
 TEST_CASE("player: Return YouTube Dislike's counts in the channel line; none asked for when the setting is off") {
     Shell shell;
     shell.youtube.servePlayableMedia();
@@ -1456,7 +1514,9 @@ TEST_CASE("player: with the bar brought up by Down, the d-pad and the left stick
     CHECK(focusedTimeline(shell) != nullptr);
     CHECK(focusedIcon(shell) == nullptr);
     shell.press(Action::Right);
-    CHECK(shows(*shell.application, "0:03"));  // 10 s on, held at the demo's last second
+    shell.press(Action::Right);
+    CHECK(shows(*shell.application, "0:03"));  // 2 s a press, held at the demo's last second
+    shell.press(Action::Left);
     shell.press(Action::Left);
     CHECK(shows(*shell.application, "0:00"));
     CHECK_FALSE(shows(*shell.application, "0:03"));
@@ -1472,7 +1532,7 @@ TEST_CASE("player: with the bar brought up by Down, the d-pad and the left stick
             shell.frames();
         }
     }
-    CHECK(shows(*shell.application, "0:03"));
+    CHECK(shows(*shell.application, "0:02"));  // 2 s on from the start
     CHECK(focusedIcon(shell) == nullptr);
 }
 

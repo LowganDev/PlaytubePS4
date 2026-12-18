@@ -41,3 +41,18 @@ TEST_CASE("the last pressed direction wins and a long frame does not burst") {
     CHECK(repeat.poll(2000) == Action::Right);
     CHECK_FALSE(repeat.poll(2001).has_value());
 }
+
+// the seek buttons of the player go faster held (issue #24, after 1.7.1's first build): they repeat like a direction
+TEST_CASE("L1, R1, L2 and R2 held repeat like a direction; the other buttons do not") {
+    for (const Action action : {Action::L1, Action::R1, Action::L2, Action::R2}) {
+        KeyRepeat repeat;
+        repeat.press(action, 0);
+        CHECK_FALSE(repeat.poll(KeyRepeat::kDelayMs - 1).has_value());
+        CHECK(repeat.poll(KeyRepeat::kDelayMs) == action);
+        repeat.release(action);
+        CHECK_FALSE(repeat.poll(2000).has_value());
+    }
+    KeyRepeat repeat;
+    repeat.press(Action::Confirm, 0);
+    CHECK_FALSE(repeat.poll(1000).has_value());
+}

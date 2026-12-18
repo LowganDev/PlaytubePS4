@@ -86,12 +86,27 @@ struct Shell {
             application->update(1000.0f / 60.0f);
         }
     }
+    // a tap: pressed and let go
     void press(Action action) {
+        send(Event::Type::ActionDown, action);
+        send(Event::Type::ActionUp, action);
+        frames();
+    }
+    // held: pressed, then each repeat() as the platform repeats a held key (a press without a release), release()
+    void hold(Action action) {
+        send(Event::Type::ActionDown, action);
+        frames();
+    }
+    void repeat(Action action) { hold(action); }
+    void release(Action action) {
+        send(Event::Type::ActionUp, action);
+        frames();
+    }
+    void send(Event::Type type, Action action) {
         Event event;
-        event.type = Event::Type::ActionDown;
+        event.type = type;
         event.action = action;
         application->handle(event);
-        frames();
     }
 };
 

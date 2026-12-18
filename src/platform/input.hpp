@@ -14,8 +14,9 @@ const char* actionName(Action action);
 std::optional<Action> actionFromName(std::string_view name);
 bool isDirection(Action action);
 
-// Repeats the held direction (the last one pressed): first after kDelayMs, then every kIntervalMs. A late poll
-// gives one repeat, never a burst.
+// Repeats the held direction, or L1 / R1 / L2 / R2 (the player's seek buttons), the last one pressed: first after
+// kDelayMs, then every kIntervalMs. A late poll gives one repeat, never a burst. Application::repeating() tells a
+// repeat from a press (the tabs keep one tab per press of L1 / R1).
 class KeyRepeat {
 public:
     static constexpr std::uint32_t kDelayMs = 260;

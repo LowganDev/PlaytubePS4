@@ -26,6 +26,16 @@ std::optional<double> SeekAccumulator::due(std::int64_t nowMs) {
 
 double seekStep(std::int64_t heldMs) {
     if (heldMs >= 6000) {
+        return 60.0;
+    }
+    if (heldMs >= 4000) {
+        return 30.0;
+    }
+    return heldMs >= 2000 ? 10.0 : 2.0;
+}
+
+double jumpStep(std::int64_t heldMs) {
+    if (heldMs >= 6000) {
         return 120.0;
     }
     if (heldMs >= 4000) {
@@ -34,39 +44,13 @@ double seekStep(std::int64_t heldMs) {
     return heldMs >= 2000 ? 30.0 : 10.0;
 }
 
-void ButtonRepeat::press(int direction, std::int64_t nowMs) {
-    direction_ = direction;
-    nextMs_ = nowMs + kDelayMs;
-}
-
-int ButtonRepeat::poll(std::int64_t nowMs) {
-    if (direction_ == 0 || nowMs < nextMs_) {
-        return 0;
+double SeekHold::press(int button, std::int64_t nowMs, double (*steps)(std::int64_t)) {
+    if (button != button_ || nowMs - lastMs_ >= kGapMs) {
+        startMs_ = nowMs;
     }
-    const std::int64_t due = (nowMs - nextMs_) / kIntervalMs + 1;
-    nextMs_ += due * kIntervalMs;
-    return static_cast<int>(due < kMaxCatchUp ? due : kMaxCatchUp);
-}
-
-void HoldToSkip::press(int direction, std::int64_t nowMs) {
-    direction_ = direction;
-    startMs_ = nowMs;
-}
-
-double HoldToSkip::progress(std::int64_t nowMs) const {
-    if (direction_ == 0) {
-        return 0;
-    }
-    const double done = static_cast<double>(nowMs - startMs_) / static_cast<double>(kHoldMs);
-    return done < 0 ? 0 : done > 1 ? 1 : done;
-}
-
-bool HoldToSkip::due(std::int64_t nowMs) {
-    if (direction_ == 0 || nowMs - startMs_ < kHoldMs) {
-        return false;
-    }
-    direction_ = 0;
-    return true;
+    button_ = button;
+    lastMs_ = nowMs;
+    return steps(nowMs - startMs_);
 }
 
 int chapterAt(const std::vector<double>& starts, double seconds) {

@@ -242,6 +242,9 @@ void bindTabKeys(ui::View& screen, AppSession& session, Tab current) {
     }
     AppSession* shared = &session;
     const auto go = [shared, index](int step) {
+        if (ui::Application* app = ui::Application::current(); app != nullptr && app->repeating()) {
+            return true;  // held: one tab per press (L1 / R1 repeat for the player's jumps)
+        }
         const int next = index + step;
         if (next < 0 || next >= kCount) {
             return true;  // the first or the last tab: the key is still the tabs'

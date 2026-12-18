@@ -26,7 +26,8 @@ bool isDirection(Action action) {
 }
 
 void KeyRepeat::press(Action action, std::uint32_t nowMs) {
-    if (!isDirection(action)) {
+    const bool shoulder = action == Action::L1 || action == Action::R1 || action == Action::L2 || action == Action::R2;
+    if (!isDirection(action) && !shoulder) {
         return;
     }
     held_ = action;

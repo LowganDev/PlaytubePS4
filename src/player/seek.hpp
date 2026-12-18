@@ -22,50 +22,28 @@ private:
     std::int64_t lastPressMs_ = 0;
 };
 
-// Seconds per ← / → (or L1 / R1) press: 10, then 30 once the button has been held for 2 s, 60 after 4 s, 120 after
-// 6 s.
+// Seconds per ← / → press: 2, then 10 once the button has been held for 2 s, 30 after 4 s, 60 after 6 s (fine enough
+// to find a moment, quick across a long video).
 double seekStep(std::int64_t heldMs);
+// Seconds per L1 / R1 press: 10, then 30 once held for 2 s, 60 after 4 s, 120 after 6 s. L2 / R2 go by chapter.
+double jumpStep(std::int64_t heldMs);
 
-// Repeats a held seek button (← / → or L1 / R1, all alike): first after kDelayMs, then every kIntervalMs, on time
-// rather than on frames, so a slow frame (a video playing) neither slows the seeking down nor makes one button
-// faster than another. `direction` is -1 or 1.
-class ButtonRepeat {
+// The step of a seek button pressed again and again (held, the platform repeats it): a press of the same button
+// within kGapMs of its last one goes on with the hold, and the step grows with the hold's length.
+class SeekHold {
 public:
-    static constexpr std::int64_t kDelayMs = 400;
-    static constexpr std::int64_t kIntervalMs = 200;
-    static constexpr int kMaxCatchUp = 5;  // repeats given at most by one late poll
+    static constexpr std::int64_t kGapMs = 300;
 
-    void press(int direction, std::int64_t nowMs);
-    void release() { direction_ = 0; }
-    int direction() const { return direction_; }
-    // The repeats due since the last poll (0 when none).
-    int poll(std::int64_t nowMs);
+    // `button`: which one (another one starts a new hold); `steps`: seekStep or jumpStep.
+    double press(int button, std::int64_t nowMs, double (*steps)(std::int64_t));
 
 private:
-    int direction_ = 0;
-    std::int64_t nextMs_ = 0;
-};
-
-// L2 / R2 held kHoldMs for the previous / next video: nothing happens on a short press (a trigger is easily
-// touched). `direction` is -1 or 1; 0 when nothing is held.
-class HoldToSkip {
-public:
-    static constexpr std::int64_t kHoldMs = 3000;
-
-    void press(int direction, std::int64_t nowMs);
-    void release() { direction_ = 0; }
-    int direction() const { return direction_; }
-    // 0 to 1 while held
-    double progress(std::int64_t nowMs) const;
-    // true once, when held long enough (then released)
-    bool due(std::int64_t nowMs);
-
-private:
-    int direction_ = 0;
+    int button_ = 0;
+    std::int64_t lastMs_ = 0;
     std::int64_t startMs_ = 0;
 };
 
-// Chapters (their starts, in order, the first at 0): the one at `seconds` (-1 with none), and where L1 / R1 go
+// Chapters (their starts, in order, the first at 0): the one at `seconds` (-1 with none), and where L2 / R2 go
 // from `seconds`: the next one, or back to the start of this one (the previous one within its first 3 s). -1 when
 // there is nowhere to go.
 int chapterAt(const std::vector<double>& starts, double seconds);

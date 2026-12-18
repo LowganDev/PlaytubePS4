@@ -201,6 +201,25 @@ TEST_CASE("L1 and R1 go to the previous and the next tab, from anywhere on a tab
     CHECK(tab() == app::Tab::Home);
 }
 
+// L1 / R1 repeat when held (for the player's 10 s jumps): on the tabs a press is still one tab, however long
+TEST_CASE("a held R1 goes one tab on, however long it is held") {
+    Shell shell;
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Home));
+    shell.frames(10);
+    shell.hold(Action::R1);
+    shell.frames(10);
+    ui::Screen* search = shell.application->top();
+    for (int i = 0; i < 5; ++i) {
+        shell.repeat(Action::R1);
+        shell.frames(10);
+    }
+    CHECK(shell.application->top() == search);
+    shell.release(Action::R1);
+    shell.press(Action::R1);  // a new press: the next tab
+    shell.frames(10);
+    CHECK(shell.application->top() != search);
+}
+
 TEST_CASE("a tab opens with the focus on its own tab") {
     Shell shell;
     shell.application->replace(app::makeTab(shell.session, app::Tab::Home));

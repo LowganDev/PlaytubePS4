@@ -53,7 +53,7 @@ namespace playtube::app {
 namespace {
 
 constexpr std::int64_t kBarMs = 4000;        // the bar hides after 4 s without input
-constexpr std::int64_t kHoldGapMs = 300;     // presses closer than this are one held button
+constexpr std::int64_t kChapterGapMs = 450;  // L2 / R2 held: a chapter at most this often
 constexpr double kNextAheadSeconds = 10;     // "À suivre" shows 10 s before the end
 constexpr double kMinDurationForNext = 30;   // not for very short videos
 constexpr int kPageTries = 3;                // the video page: asked this many times in all when it fails
@@ -1359,13 +1359,22 @@ private:
         const auto inRows = [this] { return rowFocused() || suggestionsFocused(); };
         bind(platform::Action::Left, "", [this, inRows] { return inRows() ? false : (seekBy(-1), true); });
         bind(platform::Action::Right, "", [this, inRows] { return inRows() ? false : (seekBy(1), true); });
-        // with chapters: the previous / next one; else a minute back / on
+        // L1 / R1: 10 s back / on, more held (← / → go by 2 s)
         bind(platform::Action::L1, "", [this] {
-            chapters_.empty() ? seekSeconds(-60) : seekChapter(-1);
+            jumpBy(-1);
             return true;
         });
         bind(platform::Action::R1, "", [this] {
-            chapters_.empty() ? seekSeconds(60) : seekChapter(1);
+            jumpBy(1);
+            return true;
+        });
+        // L2 / R2, with chapters: the previous / next one; else a minute back / on
+        bind(platform::Action::L2, "", [this] {
+            chapterOrMinute(-1);
+            return true;
+        });
+        bind(platform::Action::R2, "", [this] {
+            chapterOrMinute(1);
             return true;
         });
         // ↑ / ↓ put the focus on the row; Shorts keep them for the previous / next Short (the row on △ / OPTIONS)
@@ -1479,7 +1488,7 @@ private:
 
     int chapterAt(double seconds) const { return player::chapterAt(chapterStarts(), seconds); }
 
-    // L1 / R1 with chapters: the previous one (or the start of this one), the next one
+    // L2 / R2 with chapters: the previous one (or the start of this one), the next one
     void seekChapter(int direction) {
         if (!engine_ || streams_.live) {
             showBar();
@@ -1494,15 +1503,32 @@ private:
         showBar();
     }
 
+    // ← / →: 2 s, more held (player::seekStep)
     void seekBy(int direction) {
-        const std::int64_t t = now();
-        const bool held = direction == lastDirection_ && t - lastSeekPressMs_ < kHoldGapMs;
-        if (!held) {
-            holdStartMs_ = t;
-        }
         lastDirection_ = direction;
-        lastSeekPressMs_ = t;
-        seekSeconds(direction * player::seekStep(t - holdStartMs_));
+        seekSeconds(direction * hold_.press(direction, now(), player::seekStep));
+    }
+
+    // L1 / R1: 10 s, more held (player::jumpStep)
+    void jumpBy(int direction) {
+        lastDirection_ = direction;
+        seekSeconds(direction * hold_.press(2 * direction, now(), player::jumpStep));
+    }
+
+    // L2 / R2: held, one chapter every kChapterGapMs (at the repeat's pace they would all go by at once); without
+    // chapters a minute a press, repeated as it comes
+    void chapterOrMinute(int direction) {
+        if (chapters_.empty()) {
+            seekSeconds(direction * 60.0);
+            return;
+        }
+        const std::int64_t t = now();
+        ui::Application* app = ui::Application::current();
+        if (app != nullptr && app->repeating() && t - lastChapterMs_ < kChapterGapMs) {
+            return;
+        }
+        lastChapterMs_ = t;
+        seekChapter(direction);
     }
 
     void seekSeconds(double delta) {
@@ -2190,8 +2216,8 @@ private:
     bool ageRefused_ = false;  // YouTube keeps this video for an account whose age is confirmed
     bool nextCancelled_ = false;
     std::int64_t barUntil_ = 0;
-    std::int64_t lastSeekPressMs_ = 0;
-    std::int64_t holdStartMs_ = 0;
+    player::SeekHold hold_;           // ← / → and L1 / R1: the steps grow as a button is held
+    std::int64_t lastChapterMs_ = 0;  // the last chapter seek of L2 / R2
     int lastDirection_ = 0;
 };
 
