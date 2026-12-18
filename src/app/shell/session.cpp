@@ -419,8 +419,15 @@ void AppSession::noteSubscriptionsFeed(const youtube::VideoPage& page, bool sign
     if (signedIn) {
         marks = page.newChannels;
     }
+    // Shorts hidden: no card of theirs shows, so none of them is new
+    std::vector<youtube::Video> shown;
+    for (const youtube::Video& video : page.items) {
+        if (!video.isShort || settings_.shorts) {
+            shown.push_back(video);
+        }
+    }
     const unsigned before = news().generation();
-    news().noteFeed(page.items, std::move(marks));
+    news().noteFeed(shown, std::move(marks));
     if (news().generation() != before) {
         if (ui::Application* app = ui::Application::current()) {
             app->root().markDirty();  // the tabs' dots, wherever they are

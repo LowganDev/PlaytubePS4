@@ -180,3 +180,23 @@ TEST_CASE("news: a video opened while the followed channels' feeds are read stop
     CHECK(shell.youtube.requestsTo("/feeds/videos.xml").size() == 2);
     shell.session.synchronous = true;
 }
+
+TEST_CASE("news: with the Shorts hidden, a new Short lights no dot (no card of it would have one)") {
+    Shell shell;
+    freshNews(shell);
+    youtube::Video video;
+    video.id = "shortAAAAAA";
+    video.title = "A Short";
+    video.channelId = "UCSJ4gkVC6NrvII8umztf0Ow";
+    video.channelName = "Lofi Girl";
+    video.isShort = true;
+    youtube::VideoPage page;
+    page.items.push_back(video);
+    shell.session.settings().shorts = false;
+    shell.session.noteSubscriptionsFeed(page, false);
+    CHECK_FALSE(shell.session.news().subscriptionsHaveNew());
+    CHECK_FALSE(shell.session.news().channelsHaveNew());
+    shell.session.settings().shorts = true;  // shown: the same Short is new
+    shell.session.noteSubscriptionsFeed(page, false);
+    CHECK(shell.session.news().subscriptionsHaveNew());
+}
