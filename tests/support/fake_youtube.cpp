@@ -102,6 +102,14 @@ void FakeYouTube::publishRelease(std::string version, std::string package, std::
     releaseNotes_ = std::move(notes);
 }
 
+void FakeYouTube::holdPackage(bool hold) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        holdPackage_ = hold;
+    }
+    packageReleased_.notify_all();
+}
+
 FakeYouTube::FakeYouTube() {
     auto& http = server_.http();
     http.Get("/votes", [this](const httplib::Request& req, httplib::Response& res) {
@@ -145,7 +153,8 @@ FakeYouTube::FakeYouTube() {
                         "application/json");
     });
     http.Get("/github/Playtube.pkg", [this](const httplib::Request&, httplib::Response& res) {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::unique_lock<std::mutex> lock(mutex_);
+        packageReleased_.wait(lock, [this] { return !holdPackage_; });
         res.set_content(releasePackage_, "application/octet-stream");
     });
     // a channel's public feed (the subscriptions kept on the console); "UCgone…" has none

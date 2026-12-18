@@ -3,6 +3,8 @@
 #include <nanovg.h>
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <set>
 #include <string>
 #include <vector>
@@ -185,4 +187,34 @@ TEST_CASE("settings: the category names fit their card in the 15 languages (real
     }
     ui::translator().load(std::string(PLAYTUBE_SOURCE_DIR) + "/resources/i18n", "en");
     render::destroySoftwareCanvas(vg);
+}
+
+TEST_CASE("settings: an update download left with its page can be started again from the cards") {
+    Shell shell;
+    shell.youtube.publishRelease("9.0.0", std::string(150000, 'k'));
+    shell.session.updateUrl = shell.youtube.baseUrl() + "/github/latest";
+    core::setDataRoot(shell.dir.path);
+    shell.session.checkForUpdate();
+    openSettings(shell);
+    openSettingsPage(shell, "About");
+    shell.youtube.holdPackage(true);
+    shell.session.synchronous = false;  // the download runs on its own thread, held by the fake
+    pressAnywhere(shell, "Software update");
+    pressInDialog(shell, "Download");
+    CHECK(shell.session.updateProgress.downloading);
+    shell.press(Action::Back);  // the page goes, and its download with it
+    shell.youtube.holdPackage(false);
+    for (int i = 0; i < 100 && shell.session.updateProgress.downloading; ++i) {
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK_FALSE(shell.session.updateProgress.downloading);
+    shell.session.synchronous = true;
+    ui::View* banner = anyNamed(shell.application->root(), "update banner");
+    REQUIRE(banner != nullptr);
+    REQUIRE(shell.application->focus().focus(banner));
+    shell.press(Action::Confirm);
+    CHECK(shell.application->hasModal());  // the download can be asked again
+    shell.press(Action::Back);
+    core::setDataRoot({});
 }

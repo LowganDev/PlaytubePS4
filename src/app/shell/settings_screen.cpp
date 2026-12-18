@@ -238,6 +238,13 @@ public:
         scroll->setContent(std::move(content));
     }
 
+    // a download this page started stops with it (its token): the others must not wait for it
+    ~SettingsScreen() override {
+        if (downloadOwner_ && session_.updateProgress.downloading) {
+            session_.updateProgress = UpdateProgress{};
+        }
+    }
+
     void onShow() override {
         ShellScreen::onShow();
         refreshUpdate();  // the check at start may have answered since; a package downloaded from À propos
@@ -516,6 +523,7 @@ private:
             return;
         }
         session_.updateProgress = UpdateProgress{true, 0, false};
+        downloadOwner_ = true;
         showProgress(0);
         const net::HttpClient* http = &session_.http();
         const std::string target = *path;
@@ -738,6 +746,7 @@ private:
     ui::ValueRow* crashReports_ = nullptr;
     ui::ValueRow* localHistory_ = nullptr;
     SettingsPage page_;
+    bool downloadOwner_ = false;  // this page started the download in progress
     UpdateBanner* banner_ = nullptr;
 };
 
