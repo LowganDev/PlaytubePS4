@@ -394,7 +394,7 @@ private:
             column.add<ui::ValueRow>(ui::tr("settings.signout"), "", [this] { confirmSignOut(); });
         } else {
             column.add<ui::ValueRow>(ui::tr("shell.signin"), "", [shared] {
-                openSignIn(*shared, [shared] { openTab(*shared, Tab::Settings); });
+                openSignIn(*shared, [shared] { reopenAccount(*shared); });
             });
         }
         watchHistory_ = column.add<ui::ValueRow>(ui::tr("settings.watch_history"),
@@ -676,9 +676,17 @@ private:
                   // that one out too
                   (void)token;
 #endif
-                  openTab(*shared, Tab::Settings);
+                  reopenAccount(*shared);
               }},
              {ui::tr("ui.cancel"), [] {}}}));
+    }
+
+    // after a sign-in or a sign-out from Compte et historique: the tabs as the account now is, and that page again
+    static void reopenAccount(AppSession& session) {
+        openTab(session, Tab::Settings);
+        if (ui::Application* app = ui::Application::current()) {
+            app->push(makeSettingsPage(session, SettingsPage::Account));
+        }
     }
 
     void chooseAccent() {

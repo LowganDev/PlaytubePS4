@@ -119,6 +119,24 @@ TEST_CASE("settings: the account, and signing out forgets it (and revokes it in 
     CHECK(revoked[0].body.find("demo-refresh-token") != std::string::npos);
 #endif
     CHECK_FALSE(shows(*shell.application, "YouTube account"));
+    // back on Account and history, as it is signed out; Back: the cards
+    CHECK(shell.application->depth() == 2);
+    CHECK(shows(*shell.application, "History on this console (without an account)"));
+    shell.press(Action::Back);
+    CHECK(shell.application->depth() == 1);
+}
+
+TEST_CASE("settings: signing in from Account and history comes back to that page, signed in") {
+    Shell shell;
+    openSettings(shell, "Account and history");
+    pressAnywhere(shell, "Sign in");
+    shell.frames(7 * 60);  // the first poll (5 s) brings the tokens
+    REQUIRE(shell.session.account().signedIn());
+    shell.frames(5);
+    CHECK(shell.application->depth() == 2);
+    CHECK(shows(*shell.application, "YouTube account"));
+    shell.press(Action::Back);
+    CHECK(shell.application->depth() == 1);
 }
 
 TEST_CASE("settings: adding a topic already there changes nothing, not even the defaults") {
