@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 (2026-12-18)
+
+- Finer seeking: Left / Right and the left stick move 2 s a press, L1 / R1 move 10 s, and L2 / R2 now jump between
+  chapters (a minute without chapters). Held, they go on faster. (requested by @Tony7750)
+
 ## 1.7.0 (2026-12-18)
 
 - The settings in six categories: Display, Playback, Home and videos, SponsorBlock, Account and history, and
