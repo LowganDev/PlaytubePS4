@@ -31,8 +31,6 @@ struct YoutubeLocale {
 };
 YoutubeLocale youtubeLocale(const std::string& uiLanguage);
 
-// What the screens share: the HTTP client, settings.json, YouTube and the account. Main thread, except
-// fetchImage(), youtube(), auth() and signedIn() (any thread).
 // An update's package being downloaded from the settings: its progress, then ready to install.
 struct UpdateProgress {
     bool downloading = false;
@@ -40,6 +38,8 @@ struct UpdateProgress {
     bool ready = false;  // the package is in /data/pkg
 };
 
+// What the screens share: the HTTP client, settings.json, YouTube and the account. Main thread, except
+// fetchImage(), youtube(), auth() and signedIn() (any thread).
 class AppSession {
 public:
     // settings.json and account.json are read here (without a path: defaults, nothing written).

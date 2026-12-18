@@ -77,7 +77,7 @@ void openChannelPlaylists(AppSession& session, const std::string& channelId, con
 // every step can be skipped. Finished or skipped: settings.setupDone is saved and the home replaces it.
 std::unique_ptr<ui::Screen> makeSetup(AppSession& session);
 
-// Accent colour, language, about.
+// The Settings tab: the six categories' cards (makeSettingsPage(session, SettingsPage::Cards)).
 std::unique_ptr<ui::Screen> makeSettings(AppSession& session);
 // The settings' pages: the tab with the six categories' cards, or one category's rows (pushed over the tab).
 enum class SettingsPage { Cards, Display, Playback, HomeVideos, SponsorBlock, Account, About };
