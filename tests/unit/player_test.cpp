@@ -1,6 +1,8 @@
 #include <fstream>
 #include <doctest/doctest.h>
 
+#include <SDL.h>
+
 #include <chrono>
 #include <memory>
 #include <string>
@@ -14,6 +16,7 @@
 #include "app/shell/screens.hpp"
 #include "app/shell/segment_bar.hpp"
 #include "app/shell/trickplay_preview.hpp"
+#include "platform/events.hpp"
 #include "support/shell_harness.hpp"
 #include "ui/image_view.hpp"
 #include "ui/video_source.hpp"
@@ -1410,6 +1413,35 @@ TEST_CASE("player: on the selected timeline, Left and Right seek and the bar sta
     picture(shell);
     CHECK(focusedTimeline(shell) != nullptr);
     CHECK(shows(*shell.application, "Demo"));
+}
+
+// Down to see where the video is, then the d-pad or the left stick along the timeline: 1.6.0 put the focus on the
+// icons there, where Left and Right only went from one icon to the next (only L1 / R1 sought)
+TEST_CASE("player: with the bar brought up by Down, the d-pad and the left stick scrub along the timeline") {
+    Shell shell;
+    openDemo(shell);
+    shell.press(Action::Down);
+    CHECK(focusedTimeline(shell) != nullptr);
+    CHECK(focusedIcon(shell) == nullptr);
+    shell.press(Action::Right);
+    CHECK(shows(*shell.application, "0:03"));  // 10 s on, held at the demo's last second
+    shell.press(Action::Left);
+    CHECK(shows(*shell.application, "0:00"));
+    CHECK_FALSE(shows(*shell.application, "0:03"));
+    // the left stick pushed to the right and let go: a Right
+    platform::EventTranslator translator;
+    for (const Sint16 x : {Sint16{32767}, Sint16{0}}) {
+        SDL_Event motion{};
+        motion.type = SDL_CONTROLLERAXISMOTION;
+        motion.caxis.axis = SDL_CONTROLLER_AXIS_LEFTX;
+        motion.caxis.value = x;
+        if (const auto event = translator.translate(motion)) {
+            shell.application->handle(*event);
+            shell.frames();
+        }
+    }
+    CHECK(shows(*shell.application, "0:03"));
+    CHECK(focusedIcon(shell) == nullptr);
 }
 
 TEST_CASE("player: Circle on the timeline or the icons hides everything and the video goes on; on the video it leaves") {
