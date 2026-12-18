@@ -985,7 +985,7 @@ TEST_CASE("player: ◯ on the error leaves the player (no dead screen behind a d
     shell.frames(5);
     CHECK_FALSE(shell.application->hasModal());
     CHECK(shell.application->videoSource() == nullptr);
-    CHECK(shows(*shell.application, "Accent colour"));  // back on the settings
+    CHECK(shows(*shell.application, "Display"));  // back on the settings' cards
 }
 
 TEST_CASE("player: a refusal without YouTube's words says only that YouTube refused it") {

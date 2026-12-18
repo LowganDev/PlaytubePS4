@@ -38,6 +38,8 @@
   "settings.quality": "Максимальное качество",
   "settings.account": "Учётная запись",
   "settings.about": "О приложении",
+  "settings.category.home": "Главная и видео",
+  "settings.category.account": "Аккаунт и история",
   "settings.version": "Версия",
   "settings.whats_new": "Что нового",
   "whats_new.none": "Нет заметок о выпуске.",

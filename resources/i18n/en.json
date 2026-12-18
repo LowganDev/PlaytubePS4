@@ -38,6 +38,8 @@
   "settings.quality": "Maximum playback quality",
   "settings.account": "Account",
   "settings.about": "About",
+  "settings.category.home": "Home and videos",
+  "settings.category.account": "Account and history",
   "settings.version": "Version",
   "settings.whats_new": "What's new",
   "whats_new.none": "No release notes to show.",

@@ -38,6 +38,8 @@
   "settings.quality": "最大再生品質",
   "settings.account": "アカウント",
   "settings.about": "このアプリについて",
+  "settings.category.home": "ホームと動画",
+  "settings.category.account": "アカウントと履歴",
   "settings.version": "バージョン",
   "settings.whats_new": "新機能",
   "whats_new.none": "表示できるリリースノートはありません。",

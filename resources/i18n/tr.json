@@ -38,6 +38,8 @@
   "settings.quality": "En yüksek oynatma kalitesi",
   "settings.account": "Hesap",
   "settings.about": "Hakkında",
+  "settings.category.home": "Ana sayfa ve videolar",
+  "settings.category.account": "Hesap ve geçmiş",
   "settings.version": "Sürüm",
   "settings.whats_new": "Yenilikler",
   "whats_new.none": "Gösterilecek sürüm notu yok.",

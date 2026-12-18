@@ -63,14 +63,15 @@ TEST_CASE("the app opens on Home with four tabs and the settings' gear beside th
     shell.press(Action::Confirm);
     shell.frames(5);
     CHECK(shell.application->depth() == 1);
-    CHECK(shows(*shell.application, "Accent colour"));
-    // on the settings, Up from the first row lands on the gear (the screen shown)
+    CHECK(shows(*shell.application, "Display"));  // the first category's card
+    // on the settings, Up from the first card lands on the gear (the screen shown)
     shell.press(Action::Up);
     CHECK(shell.application->focus().focused() == anyNamed(shell.application->root(), "settings"));
 }
 
 TEST_CASE("the accent colour applies at once and is saved") {
     SettingsShell s;
+    openSettingsPage(s.shell, "Display");
     CHECK(shows(*s.shell.application, "Accent colour"));
     CHECK(shows(*s.shell.application, "White"));  // the default
     pressAnywhere(s.shell, "Accent colour");
@@ -85,6 +86,7 @@ TEST_CASE("the accent colour applies at once and is saved") {
 
 TEST_CASE("a new language is saved and applies at the next start") {
     SettingsShell s;
+    openSettingsPage(s.shell, "Display");
     CHECK(shows(*s.shell.application, "System"));
     pressAnywhere(s.shell, "Language");
     pressAnywhere(s.shell, "Deutsch");
@@ -97,25 +99,27 @@ TEST_CASE("a new language is saved and applies at the next start") {
 
 TEST_CASE("about shows the version, and the licences page opens each licence") {
     SettingsShell s;
+    openSettingsPage(s.shell, "About");
     CHECK(shows(*s.shell.application, core::version()));
     pressAnywhere(s.shell, "Third-party licences");
     s.shell.frames(10);
-    CHECK(s.shell.application->depth() == 2);
+    CHECK(s.shell.application->depth() == 3);
     CHECK(shows(*s.shell.application, "FFmpeg"));
     CHECK(shows(*s.shell.application, "LGPL-3.0-or-later"));
     pressAnywhere(s.shell, "FFmpeg");
     s.shell.frames(10);
-    CHECK(s.shell.application->depth() == 3);
+    CHECK(s.shell.application->depth() == 4);
     CHECK(showsSomewhere(*s.shell.application, "GNU LESSER GENERAL PUBLIC LICENSE"));
 }
 
 TEST_CASE("the licences page opens the copyright notices, with the FreeType credit") {
     SettingsShell s;
+    openSettingsPage(s.shell, "About");
     pressAnywhere(s.shell, "Third-party licences");
     s.shell.frames(10);
     pressAnywhere(s.shell, "Copyright notices");
     s.shell.frames(10);
-    CHECK(s.shell.application->depth() == 3);
+    CHECK(s.shell.application->depth() == 4);
     CHECK(showsSomewhere(*s.shell.application,
                          "Portions of this software are copyright \xC2\xA9 2024 The FreeType Project"));
     CHECK(showsSomewhere(*s.shell.application, "Copyright (C) 1999-2000, 2017 Dov Grobgeld"));
@@ -221,6 +225,7 @@ TEST_CASE("software update: a newer version shows in the settings, its package d
     CHECK(s.shell.session.update.has_value());
     s.shell.application->replace(app::makeTab(s.shell.session, app::Tab::Settings));
     s.shell.frames(5);
+    openSettingsPage(s.shell, "About");
     CHECK(showsSomewhere(*s.shell.application, "Version 9.0.0 available"));
     pressAnywhere(s.shell, "Software update");
     REQUIRE(s.shell.application->hasModal());
@@ -286,9 +291,10 @@ TEST_CASE("what's new: the settings open the changelog shipped with Playtube, ne
     REQUIRE(core::readSmallFile(s.shell.session.changelogFile, 1 << 20, text) == core::ReadStatus::Ok);
     const auto versions = app::parseChangelog(text);
     REQUIRE(versions.size() > 1);
+    openSettingsPage(s.shell, "About");
     pressAnywhere(s.shell, "What's new");
     s.shell.frames(5);
-    CHECK(s.shell.application->depth() == 2);
+    CHECK(s.shell.application->depth() == 3);
     CHECK(shows(*s.shell.application, "What's new"));
     CHECK(shows(*s.shell.application, versions[0].version));
     CHECK(shows(*s.shell.application, versions[0].date));
@@ -296,7 +302,7 @@ TEST_CASE("what's new: the settings open the changelog shipped with Playtube, ne
     CHECK(shows(*s.shell.application, versions[1].version));
     s.shell.press(Action::Back);
     s.shell.frames(5);
-    CHECK(s.shell.application->depth() == 1);
+    CHECK(s.shell.application->depth() == 2);  // back on À propos
 
     // no changelog to read: said, nothing else
     s.shell.session.changelogFile = s.shell.dir.path + "/none.md";
@@ -338,6 +344,7 @@ TEST_CASE("software update: no banner when Playtube is up to date; asked from th
     CHECK_FALSE(showsSomewhere(*s.shell.application, "is available"));
     s.shell.youtube.publishRelease("0.1.0", "old");
     s.shell.session.updateUrl = s.shell.youtube.baseUrl() + "/github/latest";
+    openSettingsPage(s.shell, "About");
     pressAnywhere(s.shell, "Software update");
     s.shell.frames(3);
     CHECK_FALSE(s.shell.session.update.has_value());
@@ -369,6 +376,7 @@ TEST_CASE("the screensaver: the time, large, and the date on black; it moves eve
 TEST_CASE("logo: chosen in the settings, the YouTube logo is fetched and shown in the header; back to Playtube's") {
     SettingsShell s;
     s.shell.session.youtubeLogoUrl = s.shell.youtube.baseUrl() + "/logo.svg";
+    openSettingsPage(s.shell, "Display");
     CHECK(shows(*s.shell.application, "Playtube"));
     CHECK_FALSE(app::logoPictureShown());
     pressAnywhere(s.shell, "Logo");
@@ -444,6 +452,7 @@ TEST_CASE("after a crash the next start offers a QR code to report it, once; 'Do
 
 TEST_CASE("settings: the offer to report crashes can be turned off and on") {
     SettingsShell s;
+    openSettingsPage(s.shell, "About");
     CHECK(shows(*s.shell.application, "Offer to report crashes"));
     pressAnywhere(s.shell, "Offer to report crashes");
     CHECK_FALSE(s.shell.session.settings().crashReports);
@@ -536,6 +545,7 @@ TEST_CASE("first-launch setup: skipped at once; never asked of an install that a
 
 TEST_CASE("settings: the setup can be run again") {
     SettingsShell s;
+    openSettingsPage(s.shell, "About");
     pressAnywhere(s.shell, "Run the setup again");
     s.shell.frames(10);
     CHECK(shows(*s.shell.application, "Welcome to Playtube"));

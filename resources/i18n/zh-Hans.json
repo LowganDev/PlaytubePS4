@@ -38,6 +38,8 @@
   "settings.quality": "最高播放质量",
   "settings.account": "账户",
   "settings.about": "关于",
+  "settings.category.home": "首页和视频",
+  "settings.category.account": "账户和历史记录",
   "settings.version": "版本",
   "settings.whats_new": "新功能",
   "whats_new.none": "没有可显示的版本说明。",

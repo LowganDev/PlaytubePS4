@@ -38,6 +38,8 @@
   "settings.quality": "Maximale Wiedergabequalität",
   "settings.account": "Konto",
   "settings.about": "Über",
+  "settings.category.home": "Startseite und Videos",
+  "settings.category.account": "Konto und Verlauf",
   "settings.version": "Version",
   "settings.whats_new": "Neuigkeiten",
   "whats_new.none": "Keine Versionshinweise vorhanden.",

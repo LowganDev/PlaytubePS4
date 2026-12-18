@@ -79,6 +79,12 @@ std::unique_ptr<ui::Screen> makeSetup(AppSession& session);
 
 // Accent colour, language, about.
 std::unique_ptr<ui::Screen> makeSettings(AppSession& session);
+// The settings' pages: the tab with the six categories' cards, or one category's rows (pushed over the tab).
+enum class SettingsPage { Cards, Display, Playback, HomeVideos, SponsorBlock, Account, About };
+std::unique_ptr<ui::Screen> makeSettingsPage(AppSession& session, SettingsPage page);
+// A category card's name: its style, and the width it has on its card (two lines at most).
+ui::FontStyle categoryNameStyle();
+constexpr float kCategoryNameWidth = 512;
 // The SponsorBlock categories to skip (pushed from the settings).
 std::unique_ptr<ui::Screen> makeSponsorCategories(AppSession& session);
 // The home topics: add, remove, reorder (pushed from the settings).

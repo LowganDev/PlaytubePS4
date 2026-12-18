@@ -38,6 +38,8 @@
   "settings.quality": "最高播放品質",
   "settings.account": "帳戶",
   "settings.about": "關於",
+  "settings.category.home": "首頁和影片",
+  "settings.category.account": "帳戶和觀看記錄",
   "settings.version": "版本",
   "settings.whats_new": "新功能",
   "whats_new.none": "沒有可顯示的版本說明。",

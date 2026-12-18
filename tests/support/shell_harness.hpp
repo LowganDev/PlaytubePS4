@@ -154,7 +154,7 @@ inline ui::View* findPressable(ui::View& view, const std::string& text) {
     }
     if (dynamic_cast<ui::Button*>(&view) != nullptr || dynamic_cast<ui::ValueRow*>(&view) != nullptr ||
         dynamic_cast<app::NavTab*>(&view) != nullptr || dynamic_cast<app::PlayerSettingLine*>(&view) != nullptr ||
-        (view.focusable && view.name == "choice card")) {  // (the setup's cards)
+        (view.focusable && (view.name == "choice card" || view.name == "settings category"))) {  // (cards)
         std::vector<std::string> labels;
         texts(view, labels);
         if (!labels.empty() && labels.front() == text) {
@@ -175,6 +175,12 @@ inline void pressAnywhere(Shell& shell, const std::string& text) {
     REQUIRE(shell.application->focus().focus(view));
     shell.press(Action::Confirm);
     shell.frames(3);
+}
+
+// From the Settings tab: the page of the category whose card shows `card`.
+inline void openSettingsPage(Shell& shell, const std::string& card) {
+    pressAnywhere(shell, card);
+    shell.frames(5);
 }
 
 // Presses the button `text` of the dialog on top (a button of the screen under it may have the same text).

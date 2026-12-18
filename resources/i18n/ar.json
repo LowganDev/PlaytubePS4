@@ -38,6 +38,8 @@
   "settings.quality": "أقصى جودة للتشغيل",
   "settings.account": "الحساب",
   "settings.about": "حول",
+  "settings.category.home": "الرئيسية والفيديوهات",
+  "settings.category.account": "الحساب والسجل",
   "settings.version": "الإصدار",
   "settings.whats_new": "الجديد",
   "whats_new.none": "لا توجد ملاحظات إصدار لعرضها.",

@@ -32,6 +32,13 @@ YoutubeLocale youtubeLocale(const std::string& uiLanguage);
 
 // What the screens share: the HTTP client, settings.json, YouTube and the account. Main thread, except
 // fetchImage(), youtube(), auth() and signedIn() (any thread).
+// An update's package being downloaded from the settings: its progress, then ready to install.
+struct UpdateProgress {
+    bool downloading = false;
+    int percent = 0;
+    bool ready = false;  // the package is in /data/pkg
+};
+
 class AppSession {
 public:
     // settings.json and account.json are read here (without a path: defaults, nothing written).
@@ -152,6 +159,8 @@ public:
     // Software update: where the latest release is asked for, and the newer one found (checked at start).
     std::string updateUrl = kLatestReleaseUrl;
     std::optional<Release> update;
+    // Its package on its way to /data/pkg (the banner on the cards and the row of À propos show the same).
+    UpdateProgress updateProgress;
     bool updateChecked = false;
     // Asks GitHub once (again after a failure); `done` on the main thread afterwards.
     void checkForUpdate(std::function<void()> done = {});

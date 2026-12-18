@@ -38,6 +38,8 @@
   "settings.quality": "Chất lượng phát tối đa",
   "settings.account": "Tài khoản",
   "settings.about": "Giới thiệu",
+  "settings.category.home": "Trang chủ và video",
+  "settings.category.account": "Tài khoản và lịch sử",
   "settings.version": "Phiên bản",
   "settings.whats_new": "Có gì mới",
   "whats_new.none": "Không có ghi chú phiên bản nào để hiển thị.",

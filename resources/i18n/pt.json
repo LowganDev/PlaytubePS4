@@ -38,6 +38,8 @@
   "settings.quality": "Qualidade máxima de reprodução",
   "settings.account": "Conta",
   "settings.about": "Acerca de",
+  "settings.category.home": "Início e vídeos",
+  "settings.category.account": "Conta e histórico",
   "settings.version": "Versão",
   "settings.whats_new": "Novidades",
   "whats_new.none": "Não há notas de versão para mostrar.",

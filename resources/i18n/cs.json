@@ -38,6 +38,8 @@
   "settings.quality": "Maximální kvalita přehrávání",
   "settings.account": "Účet",
   "settings.about": "O aplikaci",
+  "settings.category.home": "Domů a videa",
+  "settings.category.account": "Účet a historie",
   "settings.version": "Verze",
   "settings.whats_new": "Novinky",
   "whats_new.none": "Žádné poznámky k vydání.",

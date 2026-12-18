@@ -38,6 +38,8 @@
   "settings.quality": "최대 재생 품질",
   "settings.account": "계정",
   "settings.about": "정보",
+  "settings.category.home": "홈 및 동영상",
+  "settings.category.account": "계정 및 기록",
   "settings.version": "버전",
   "settings.whats_new": "새로운 기능",
   "whats_new.none": "표시할 릴리스 노트가 없습니다.",

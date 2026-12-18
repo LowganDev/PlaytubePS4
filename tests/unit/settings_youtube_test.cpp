@@ -12,9 +12,11 @@ using namespace playtube::test;
 
 namespace {
 
-void openSettings(Shell& shell) {
+// the Settings tab, then the page of the category `card`
+void openSettings(Shell& shell, const std::string& card) {
     shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
     shell.frames(10);
+    openSettingsPage(shell, card);
 }
 
 void typeInEditor(Shell& shell, const std::string& text) {
@@ -31,7 +33,7 @@ void typeInEditor(Shell& shell, const std::string& text) {
 
 TEST_CASE("settings: maximum quality and SponsorBlock, kept in settings.json") {
     Shell shell;
-    openSettings(shell);
+    openSettings(shell, "Playback");
     CHECK(shows(*shell.application, "1080p"));
     pressAnywhere(shell, "Maximum playback quality");
     REQUIRE(shell.application->hasModal());
@@ -39,6 +41,7 @@ TEST_CASE("settings: maximum quality and SponsorBlock, kept in settings.json") {
     shell.press(Action::Confirm);
     CHECK(shell.session.settings().maxHeight == 720);
     CHECK(shows(*shell.application, "720p"));
+    openSettings(shell, "SponsorBlock");
     pressAnywhere(shell, "SponsorBlock");
     CHECK_FALSE(shell.session.settings().sponsorBlock);
     CHECK(app::loadSettings(shell.dir.path + "/settings.json").maxHeight == 720);
@@ -46,7 +49,7 @@ TEST_CASE("settings: maximum quality and SponsorBlock, kept in settings.json") {
 
 TEST_CASE("settings: SponsorBlock categories switch on and off, in their order") {
     Shell shell;
-    openSettings(shell);
+    openSettings(shell, "SponsorBlock");
     pressAnywhere(shell, "Segments to skip");
     pressAnywhere(shell, "Intros");
     CHECK(shell.session.settings().sponsorCategories ==
@@ -57,7 +60,7 @@ TEST_CASE("settings: SponsorBlock categories switch on and off, in their order")
 
 TEST_CASE("settings: home topics moved, removed, added, reset") {
     Shell shell;
-    openSettings(shell);
+    openSettings(shell, "Home and videos");
     pressAnywhere(shell, "Home topics");
     CHECK(shows(*shell.application, "Music"));
     pressAnywhere(shell, "Music");
@@ -87,7 +90,7 @@ TEST_CASE("settings: home topics moved, removed, added, reset") {
 
 TEST_CASE("settings: an Invidious address must be https") {
     Shell shell;
-    openSettings(shell);
+    openSettings(shell, "Playback");
     pressAnywhere(shell, "Invidious instance");
     typeInEditor(shell, "http://plain.example");
     CHECK(shell.session.settings().invidious.empty());
@@ -100,7 +103,7 @@ TEST_CASE("settings: an Invidious address must be https") {
 TEST_CASE("settings: the account, and signing out forgets it (and revokes it in the installed app)") {
     Shell shell;
     signIn(shell);
-    openSettings(shell);
+    openSettings(shell, "Account and history");
     CHECK(shows(*shell.application, "YouTube account"));
     CHECK(shows(*shell.application, "D\xC3\xA9mo"));
     pressAnywhere(shell, "Sign out");
@@ -120,7 +123,7 @@ TEST_CASE("settings: the account, and signing out forgets it (and revokes it in 
 
 TEST_CASE("settings: adding a topic already there changes nothing, not even the defaults") {
     Shell shell;
-    openSettings(shell);
+    openSettings(shell, "Home and videos");
     pressAnywhere(shell, "Home topics");
     pressAnywhere(shell, "Add a topic");
     typeInEditor(shell, "Music");

@@ -38,6 +38,8 @@
   "settings.quality": "Qualité de lecture maximale",
   "settings.account": "Compte",
   "settings.about": "À propos",
+  "settings.category.home": "Accueil et vidéos",
+  "settings.category.account": "Compte et historique",
   "settings.version": "Version",
   "settings.whats_new": "Nouveautés",
   "whats_new.none": "Aucune note de version à afficher.",

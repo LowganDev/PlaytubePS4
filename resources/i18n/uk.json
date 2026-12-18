@@ -38,6 +38,8 @@
   "settings.quality": "Максимальна якість",
   "settings.account": "Обліковий запис",
   "settings.about": "Про застосунок",
+  "settings.category.home": "Головна та відео",
+  "settings.category.account": "Обліковий запис та історія",
   "settings.version": "Версія",
   "settings.whats_new": "Що нового",
   "whats_new.none": "Немає приміток до випуску.",

@@ -198,6 +198,7 @@ TEST_CASE("pre-load: the setting's choices; the video read ahead into the disk, 
     shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
     shell.frames(10);
     CHECK(shell.session.settings().preloadMinutes == 0);
+    openSettingsPage(shell, "Playback");
     REQUIRE(showsSomewhere(*shell.application, "Pre-load"));
     pressAnywhere(shell, "Pre-load");
     shell.frames(3);
