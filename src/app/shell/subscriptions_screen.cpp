@@ -63,6 +63,9 @@ public:
 private:
     void load() {
         showLoading(*this, *messages_);
+        if (local_) {
+            session_.stopLocalNews();  // the tab reads the followed channels itself (not twice at once)
+        }
         const First first = local_ ? localSubscriptionsFeed(session_) : signedInFeed(session_, "FEsubscriptions");
         const core::CancelToken cancel = token_;
         run<core::Result<youtube::VideoPage>>([first, cancel] { return first(cancel); },

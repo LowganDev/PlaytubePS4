@@ -2224,6 +2224,7 @@ void openQueue(AppSession& session, Queue queue, std::size_t index) {
 }
 
 void openVideo(AppSession& session, const std::string& videoId) {
+    session.stopLocalNews();  // nothing is asked for the dots while a video plays
     if (ui::Application* app = ui::Application::current(); app != nullptr && !videoId.empty()) {
         app->push(makePlayer(session, videoId));
     }

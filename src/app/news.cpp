@@ -53,6 +53,13 @@ void NewsTracker::noteFeed(const std::vector<youtube::Video>& feed,
     ++generation_;
 }
 
+void NewsTracker::forgetFeed() {
+    feed_.clear();
+    youtubeNewChannels_.reset();
+    known_ = false;
+    ++generation_;
+}
+
 bool NewsTracker::subscriptionsHaveNew() const {
     return std::any_of(feed_.begin(), feed_.end(), [this](const youtube::Video& v) { return isNew(v.id); });
 }

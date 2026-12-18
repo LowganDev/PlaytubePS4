@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <fstream>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -133,4 +135,48 @@ TEST_CASE("news: nothing is asked while a video plays") {
     shell.frames(600);  // 10 s of frames
     CHECK(shell.youtube.requestsTo("/youtubei/v1/browse").size() == browses);
     CHECK(shell.youtube.requestsTo("/feeds/videos.xml").size() == feeds);
+}
+
+TEST_CASE("news: a sign-out drops the account's dots; signing in again does not mark all its videos new") {
+    Shell shell;
+    signIn(shell);
+    freshNews(shell);
+    openTab(shell, app::Tab::Home);
+    REQUIRE(tabDot(shell, "Subscriptions"));
+    REQUIRE(tabDot(shell, "Channels"));
+    shell.session.account().forget();  // signed out (Settings, or a refused sign-in)
+    openTab(shell, app::Tab::Home);
+    CHECK_FALSE(tabDot(shell, "Subscriptions"));
+    CHECK_FALSE(tabDot(shell, "Channels"));
+    signIn(shell);
+    openTab(shell, app::Tab::Home);
+    CHECK_FALSE(tabDot(shell, "Subscriptions"));  // what the account shows now is taken as seen
+}
+
+TEST_CASE("news: a video opened while the followed channels' feeds are read stops the reading") {
+    Shell shell;
+    for (const char* id : {"UCaaaaaaaaaaaaaaaaaaaaa1", "UCaaaaaaaaaaaaaaaaaaaaa2", "UCaaaaaaaaaaaaaaaaaaaaa3",
+                           "UCaaaaaaaaaaaaaaaaaaaaa4", "UCaaaaaaaaaaaaaaaaaaaaa5"}) {
+        app::LocalChannel followed;
+        followed.id = id;
+        followed.name = id;
+        REQUIRE(shell.session.library().follow(followed));
+    }
+    freshNews(shell);
+    shell.youtube.holdFeeds(true);
+    shell.session.synchronous = false;
+    shell.session.refreshLocalNews();
+    for (int i = 0; i < 200 && shell.youtube.requestsTo("/feeds/videos.xml").size() < 2; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(shell.youtube.requestsTo("/feeds/videos.xml").size() == 2);  // two at a time, both held
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Home));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");  // a video: nothing more is asked
+    shell.youtube.holdFeeds(false);
+    for (int i = 0; i < 50; ++i) {
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(shell.youtube.requestsTo("/feeds/videos.xml").size() == 2);
+    shell.session.synchronous = true;
 }

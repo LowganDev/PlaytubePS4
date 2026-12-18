@@ -30,6 +30,9 @@ public:
     bool channelHasNew(const std::string& channelId, const std::string& channelName) const;
     // The Subscriptions tab is opened: the ids new at this visit; from now on all of the feed is seen (saved).
     std::set<std::string> visitSubscriptions();
+    // The feed noted belongs to an account that left (a sign-out) or came (a sign-in): forgotten, and the next feed
+    // noted is taken as seen, as at a first run (the seen videos stay).
+    void forgetFeed();
     // Changes whenever what is new changes (the tabs' dots draw again).
     unsigned generation() const { return generation_; }
 

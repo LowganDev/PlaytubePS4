@@ -400,14 +400,28 @@ void AppSession::setChannelFeed(const std::string& channelId, std::vector<youtub
     channelFeeds_[channelId] = {std::move(videos), now};
 }
 
+NewsTracker& AppSession::news() {
+    const bool signedIn = account_.signedIn();
+    if (newsSignedIn_ && *newsSignedIn_ != signedIn) {
+        news_.forgetFeed();
+    }
+    newsSignedIn_ = signedIn;
+    return news_;
+}
+
+void AppSession::stopLocalNews() { localNewsToken_.cancel(); }
+
 void AppSession::noteSubscriptionsFeed(const youtube::VideoPage& page, bool signedIn) {
+    if (signedIn != account_.signedIn()) {
+        return;  // read for an account that left meanwhile
+    }
     std::optional<std::vector<std::string>> marks;
     if (signedIn) {
         marks = page.newChannels;
     }
-    const unsigned before = news_.generation();
-    news_.noteFeed(page.items, std::move(marks));
-    if (news_.generation() != before) {
+    const unsigned before = news().generation();
+    news().noteFeed(page.items, std::move(marks));
+    if (news().generation() != before) {
         if (ui::Application* app = ui::Application::current()) {
             app->root().markDirty();  // the tabs' dots, wherever they are
             app->requestRedraw();
@@ -420,6 +434,9 @@ void AppSession::refreshLocalNews() {
         return;
     }
     const First first = localSubscriptionsFeed(*this);
+    localNewsToken_.cancel();  // one reading at a time
+    localNewsToken_ = core::CancelToken{};
+    const core::CancelToken cancel = localNewsToken_;
     const auto done = [this](core::Result<youtube::VideoPage> page) {
         if (page.ok()) {
             noteSubscriptionsFeed(page.value(), false);
@@ -427,11 +444,11 @@ void AppSession::refreshLocalNews() {
     };
     ui::Application* app = ui::Application::current();
     if (synchronous || app == nullptr) {
-        done(first(core::CancelToken{}));
+        done(first(cancel));
         return;
     }
     core::runAsync<core::Result<youtube::VideoPage>>(app->pool(), app->mainQueue(),
-                                                    [first] { return first(core::CancelToken{}); }, done);
+                                                    [first, cancel] { return first(cancel); }, done, cancel);
 }
 
 }  // namespace playtube::app

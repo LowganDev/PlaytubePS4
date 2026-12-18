@@ -570,6 +570,7 @@ int run(const Options& options) {
             }
         }
         PF_LOG_INFO("exiting after %d frames", frame);
+        session.stopLocalNews();
         session.downloads().stop();  // its part files stay: it goes on at the next start
         // the screens' last network jobs go out before the pool stops
         application.closeScreens();

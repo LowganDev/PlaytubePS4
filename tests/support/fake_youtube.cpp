@@ -110,6 +110,14 @@ void FakeYouTube::holdPackage(bool hold) {
     packageReleased_.notify_all();
 }
 
+void FakeYouTube::holdFeeds(bool hold) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        holdFeeds_ = hold;
+    }
+    packageReleased_.notify_all();
+}
+
 FakeYouTube::FakeYouTube() {
     auto& http = server_.http();
     http.Get("/votes", [this](const httplib::Request& req, httplib::Response& res) {
@@ -163,6 +171,10 @@ FakeYouTube::FakeYouTube() {
         if (req.get_param_value("channel_id").rfind("UCgone", 0) == 0) {
             res.status = 404;
             return;
+        }
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            packageReleased_.wait(lock, [this] { return !holdFeeds_; });
         }
         res.set_content(youtubeFixture("channel_feed.xml"), "text/xml");
     });

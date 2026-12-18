@@ -130,12 +130,18 @@ public:
     LocalLibrary& library() { return library_; }
     void setLibraryFile(const std::string& path) { library_ = LocalLibrary(path); }
     // What is new in the subscriptions since the last visit of their tab (the dots), per profile (its news.json).
-    NewsTracker& news() { return news_; }
-    void setNewsFile(const std::string& path) { news_ = NewsTracker(path); }
+    // (main thread; what was noted for an account that is no longer the one signed in is forgotten first)
+    NewsTracker& news();
+    void setNewsFile(const std::string& path) {
+        news_ = NewsTracker(path);
+        newsSignedIn_.reset();
+    }
     // The subscriptions' videos as just read, on the main thread: noted, and the tabs' dots drawn again.
     void noteSubscriptionsFeed(const youtube::VideoPage& page, bool signedIn);
     // Signed out, at start: the followed channels' feeds read in the background (kept as when the tab reads them).
     void refreshLocalNews();
+    // Stops that reading (a video opens, the Subscriptions tab reads the feeds itself, the app closes).
+    void stopLocalNews();
     // Follows or stops following a channel on the console, saved; the feed made of the channels is asked anew.
     bool followLocally(const LocalChannel& channel, bool follow);
     // A video that starts playing, signed out: it goes into the console's own history (setting localHistory).
@@ -186,6 +192,8 @@ private:
     ProgressStore progress_;
     LocalLibrary library_;
     NewsTracker news_;
+    std::optional<bool> newsSignedIn_;    // the account state the noted feed belongs to (none: not asked yet)
+    core::CancelToken localNewsToken_;    // the reading of refreshLocalNews
     mutable std::mutex feedMutex_;
     std::unordered_map<std::string, ChannelFeed> channelFeeds_;
     unsigned logoGeneration_ = 0;
