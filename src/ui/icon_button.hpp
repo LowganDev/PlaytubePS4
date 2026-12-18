@@ -30,7 +30,17 @@ enum class Icon {
     Channel,
     Download,      // an arrow down onto a tray
     DownloadDone,  // a tick over the tray
+    // the settings' categories
+    Palette,      // a painter's palette with three dots of colour
+    Home,         // a house
+    SkipForward,  // a triangle and a bar (SponsorBlock: a segment skipped)
+    Person,       // head and shoulders
+    Info,         // an i in a circle
 };
+
+// Draws `icon` (a 24-unit line icon) scaled into a `size` square at the current origin, its lines `strokePx` wide.
+// `cut`: the colour of the marks cut out of a filled icon (the tick of BellTicked).
+void drawIconShape(NVGcontext* vg, Icon icon, float size, float strokePx, Color color, Color cut = Color{});
 
 // A round 84 px button holding a line icon (24-unit box scaled to 39 px, 3 px stroke). Translucent white fill;
 // focused: white fill, dark icon, and a label pill above it (drawn outside the frame: the layout never changes).

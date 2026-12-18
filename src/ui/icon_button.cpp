@@ -168,15 +168,22 @@ void IconButton::drawLabel(NVGcontext* vg) const {
 }
 
 void IconButton::drawIcon(NVGcontext* vg, Color color) const {
-    const float scale = kIconPx / 24;
     nvgSave(vg);
     nvgTranslate(vg, (frame.width - kIconPx) / 2, (frame.height - kIconPx) / 2);
+    drawIconShape(vg, icon_, kIconPx, kStrokePx, color,
+                  focused_ ? Color{0xFF, 0xFF, 0xFF, 0xFF} : theme().background);
+    nvgRestore(vg);
+}
+
+void drawIconShape(NVGcontext* vg, Icon icon, float size, float strokePx, Color color, Color cut) {
+    const float scale = size / 24;
+    nvgSave(vg);
     nvgScale(vg, scale, scale);
-    nvgStrokeWidth(vg, kStrokePx / scale);
+    nvgStrokeWidth(vg, strokePx / scale);
     nvgLineCap(vg, NVG_ROUND);
     nvgLineJoin(vg, NVG_ROUND);
-    const bool filled = icon_ == Icon::LikeFilled || icon_ == Icon::DislikeFilled || icon_ == Icon::BellTicked;
-    switch (icon_) {
+    const bool filled = icon == Icon::LikeFilled || icon == Icon::DislikeFilled || icon == Icon::BellTicked;
+    switch (icon) {
     case Icon::Pause:
         nvgBeginPath(vg);
         nvgRoundedRect(vg, 6, 5, 4, 14, 1);
@@ -207,7 +214,7 @@ void IconButton::drawIcon(NVGcontext* vg, Color color) const {
     case Icon::LikeFilled:
     case Icon::Dislike:
     case Icon::DislikeFilled: {
-        const bool down = icon_ == Icon::Dislike || icon_ == Icon::DislikeFilled;
+        const bool down = icon == Icon::Dislike || icon == Icon::DislikeFilled;
         if (down) {  // the like turned half a turn about the box's centre
             nvgTranslate(vg, 12, 12);
             nvgRotate(vg, kPi);
@@ -295,19 +302,19 @@ void IconButton::drawIcon(NVGcontext* vg, Color color) const {
         line(vg, 10, 21, 14, 21);
         nvgStrokeColor(vg, nvgColor(color));
         nvgStroke(vg);
-        if (icon_ == Icon::BellTicked) {  // a tick cut out of the filled bell
+        if (icon == Icon::BellTicked) {  // a tick cut out of the filled bell
             nvgBeginPath(vg);
             nvgMoveTo(vg, 9, 12.5f);
             nvgLineTo(vg, 11, 14.5f);
             nvgLineTo(vg, 15, 10);
-            nvgStrokeColor(vg, nvgColor(focused_ ? Color{0xFF, 0xFF, 0xFF, 0xFF} : theme().background));
+            nvgStrokeColor(vg, nvgColor(cut));
             nvgStroke(vg);
         }
         break;
     case Icon::Download:
     case Icon::DownloadDone:
         nvgBeginPath(vg);
-        if (icon_ == Icon::Download) {
+        if (icon == Icon::Download) {
             line(vg, 12, 3, 12, 15);
             nvgMoveTo(vg, 7, 10);
             nvgLineTo(vg, 12, 15);
@@ -383,6 +390,78 @@ void IconButton::drawIcon(NVGcontext* vg, Color color) const {
         nvgStroke(vg);
         break;
     }
+    case Icon::Palette:
+        nvgBeginPath(vg);  // the palette: round, its thumb hole on the lower right
+        nvgMoveTo(vg, 12, 3);
+        nvgBezierTo(vg, 6.5f, 3, 3, 7, 3, 12);
+        nvgBezierTo(vg, 3, 17, 7, 21, 12, 21);
+        nvgBezierTo(vg, 13, 21, 13.6f, 20.2f, 13.6f, 19.4f);
+        nvgBezierTo(vg, 13.6f, 18.4f, 12.6f, 17.9f, 12.6f, 16.9f);
+        nvgBezierTo(vg, 12.6f, 16, 13.3f, 15.3f, 14.2f, 15.3f);
+        nvgLineTo(vg, 16, 15.3f);
+        nvgBezierTo(vg, 18.8f, 15.3f, 21, 13.1f, 21, 10.3f);
+        nvgBezierTo(vg, 21, 6.3f, 17, 3, 12, 3);
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        nvgBeginPath(vg);  // three dots of colour
+        nvgCircle(vg, 7.5f, 10.5f, 1.3f);
+        nvgCircle(vg, 10.5f, 7, 1.3f);
+        nvgCircle(vg, 15, 7.5f, 1.3f);
+        nvgFillColor(vg, nvgColor(color));
+        nvgFill(vg);
+        break;
+    case Icon::Home:
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, 3, 11);  // the roof
+        nvgLineTo(vg, 12, 4);
+        nvgLineTo(vg, 21, 11);
+        nvgMoveTo(vg, 5.5f, 9.5f);  // the walls and the floor
+        nvgLineTo(vg, 5.5f, 20);
+        nvgLineTo(vg, 18.5f, 20);
+        nvgLineTo(vg, 18.5f, 9.5f);
+        nvgMoveTo(vg, 10, 20);  // the door
+        nvgLineTo(vg, 10, 15);
+        nvgLineTo(vg, 14, 15);
+        nvgLineTo(vg, 14, 20);
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        break;
+    case Icon::SkipForward:
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, 5, 5);
+        nvgLineTo(vg, 15, 12);
+        nvgLineTo(vg, 5, 19);
+        nvgClosePath(vg);
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        nvgBeginPath(vg);
+        line(vg, 19, 5, 19, 19);
+        nvgStroke(vg);
+        break;
+    case Icon::Person:
+        nvgBeginPath(vg);
+        nvgCircle(vg, 12, 8, 4);
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, 4.5f, 20.5f);
+        nvgBezierTo(vg, 4.5f, 16, 8, 14, 12, 14);
+        nvgBezierTo(vg, 16, 14, 19.5f, 16, 19.5f, 20.5f);
+        nvgStroke(vg);
+        break;
+    case Icon::Info:
+        nvgBeginPath(vg);
+        nvgCircle(vg, 12, 12, 9);
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        nvgBeginPath(vg);
+        line(vg, 12, 11, 12, 17);
+        nvgStroke(vg);
+        nvgBeginPath(vg);
+        nvgCircle(vg, 12, 7.6f, 1.3f);
+        nvgFillColor(vg, nvgColor(color));
+        nvgFill(vg);
+        break;
     }
     nvgRestore(vg);
 }

@@ -229,3 +229,28 @@ TEST_CASE("icon button: icon strip for review" * doctest::skip(std::getenv("PLAY
     std::fclose(out);
     playtube::render::destroySoftwareCanvas(vg);
 }
+
+TEST_CASE("icons: each category icon draws ink inside its square") {
+    using playtube::ui::Icon;
+    Canvas c;
+    for (const Icon icon : {Icon::Palette, Icon::Home, Icon::SkipForward, Icon::Person, Icon::Info}) {
+        CAPTURE(static_cast<int>(icon));
+        c.surface.clear(0, 0, 0, 255);
+        nvgBeginFrame(c.vg, 200, 200, 1);
+        nvgTranslate(c.vg, 8, 8);
+        playtube::ui::drawIconShape(c.vg, icon, 48, 3, playtube::ui::Color{0xFF, 0xFF, 0xFF, 0xFF});
+        nvgEndFrame(c.vg);
+        int inside = 0;
+        int outside = 0;
+        for (int y = 0; y < 200; ++y) {
+            for (int x = 0; x < 200; ++x) {
+                if (c.at(x, y)[0] > 128) {
+                    const bool in = x >= 6 && x <= 58 && y >= 6 && y <= 58;
+                    (in ? inside : outside) += 1;
+                }
+            }
+        }
+        CHECK(inside >= 40);
+        CHECK(outside == 0);
+    }
+}
