@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.0 (2026-12-18)
+
+- The settings in six categories: Display, Playback, Home and videos, SponsorBlock, Account and history, and
+  About. Each is a card with its icon that opens a page of its own.
+- The player's progress bar can be selected: Down from the video selects it (thicker, with a round handle) and
+  Left / Right move along it; Down again goes to the buttons, Up back. The part of the video already loaded
+  always shows on it. (requested by @jinzaikoza-maker)
+- Fixed: once the bar was brought up, Left / Right and the left stick went from one button to the next instead of
+  moving along the timeline; only L1 / R1 sought. Down now selects the timeline, where they seek. (reported by
+  @Tony7750)
+- A dot shows what is new since your last visit: on the Subscriptions tab and its new videos, and on the
+  Channels tab and the channels with something new. (requested by @jinzaikoza-maker)
+
 ## 1.6.0 (2026-12-17)
 
 - Downloads in groups: Triangle on a download puts it in a group, new or existing, moves it to another one or

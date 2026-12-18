@@ -1,22 +1,10 @@
-# The settings, from the gear beside the account, the focus on Pre-load
+# The settings: the six categories' cards, R1 from the home to the last tab
 wait 60
-press Up
-press Right
-press Right
-press Right
-press Right
-press Right
-press Confirm
-wait 30
-press Down
-press Down
-press Down
-press Down
-press Down
-press Down
-press Down
-press Down
-press Down
-press Down
+press R1
+press R1
+press R1
+press R1
+press R1
+press R1
 wait 30
 screenshot settings
