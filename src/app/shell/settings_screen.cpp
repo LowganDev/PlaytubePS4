@@ -146,16 +146,21 @@ constexpr float kCategoryIcon = 88;
 class CategoryCard : public ui::Box {
 public:
     CategoryCard(ui::Icon icon, std::string text, std::function<void()> onPress)
-        : ui::Box(ui::Axis::Column), icon_(icon) {
+        : ui::Box(ui::Axis::Column), shape_(icon) {
         name = "settings category";
         focusable = true;
         drawsOwnFocus = true;
         width = ui::SizeSpec::fixed(kCategoryNameWidth + 2 * ui::theme().spacingL);
         height = ui::SizeSpec::fixed(kCategoryHeight);
-        padding = {kCategoryIcon + 2 * ui::theme().spacingL, ui::theme().spacingL, ui::theme().spacingM,
-                   ui::theme().spacingL};
+        padding = {ui::theme().spacingM, ui::theme().spacingL, ui::theme().spacingM, ui::theme().spacingL};
         cornerRadius = ui::theme().radius;
+        align = ui::Align::Center;  // the icon and the name in the middle of the card's height
         crossAlign = ui::CrossAlign::Center;
+        gap = ui::theme().spacingL - ui::theme().spacingS;
+        icon_ = add<ui::View>();  // where the icon is drawn
+        icon_->name = "category icon";
+        icon_->width = ui::SizeSpec::fixed(kCategoryIcon);
+        icon_->height = ui::SizeSpec::fixed(kCategoryIcon);
         label_ = add<ui::Label>(std::move(text), categoryNameStyle());
         label_->width = ui::SizeSpec::fixed(kCategoryNameWidth);
         label_->align = ui::TextAlign::Center;
@@ -177,8 +182,8 @@ public:
     void draw(NVGcontext* vg) const override {
         ui::Box::draw(vg);
         nvgSave(vg);
-        nvgTranslate(vg, std::roundf((frame.width - kCategoryIcon) / 2), ui::theme().spacingL + ui::theme().spacingS);
-        ui::drawIconShape(vg, icon_, kCategoryIcon, 5, focused_ ? ui::theme().onAccent : ui::theme().text);
+        nvgTranslate(vg, std::roundf(icon_->frame.x), std::roundf(icon_->frame.y));
+        ui::drawIconShape(vg, shape_, kCategoryIcon, 5, focused_ ? ui::theme().onAccent : ui::theme().text);
         nvgRestore(vg);
     }
 
@@ -188,8 +193,9 @@ private:
         label_->color = focused_ ? ui::theme().onAccent : ui::theme().text;
         markDirty();
     }
-    ui::Icon icon_;
+    ui::Icon shape_;
     bool focused_ = false;
+    ui::View* icon_;
     ui::Label* label_;
 };
 

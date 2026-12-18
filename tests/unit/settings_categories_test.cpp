@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <set>
 #include <string>
@@ -80,6 +81,26 @@ const std::vector<std::string> kCards{"Display", "Playback", "Home and videos", 
                                       "About"};
 
 }  // namespace
+
+// the icon and the name in the middle of the card's height, not up against its top
+TEST_CASE("settings: a card's icon and name sit in the middle of its height") {
+    Shell shell;
+    openSettings(shell);
+    for (ui::View* card : categoryCards(shell)) {
+        CAPTURE(firstText(*card));
+        ui::View* icon = anyNamed(*card, "category icon");
+        std::vector<ui::Label*> labels;
+        findViews<ui::Label>(*card, labels);
+        REQUIRE(icon != nullptr);
+        REQUIRE(labels.size() == 1);
+        const float above = icon->absoluteFrame().y - card->absoluteFrame().y;
+        const ui::Rect name = labels[0]->absoluteFrame();
+        const float below = card->absoluteFrame().y + card->frame.height - (name.y + name.height);
+        CHECK(above > 0);
+        CHECK(std::abs(above - below) <= 2);
+        CHECK(icon->absoluteFrame().y + icon->frame.height < name.y);  // the icon above the name
+    }
+}
 
 TEST_CASE("settings: six cards, two rows of three") {
     Shell shell;
