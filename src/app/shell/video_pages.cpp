@@ -98,11 +98,12 @@ First subscriptionsFeed(AppSession& session) {
     const First feed = signedInFeed(session, "FEsubscriptions");
     return [shared, feed](const core::CancelToken& cancel) {
         auto page = feed(cancel);
-        if (page.ok()) {  // noted on the main thread: the tabs' dots
+        // noted on the main thread: the tabs' dots (no application: Playtube is closing, no dot to show)
+        if (page.ok()) {
             ui::Application* app = ui::Application::current();
-            if (shared->synchronous || app == nullptr) {
+            if (shared->synchronous) {
                 shared->noteSubscriptionsFeed(page.value(), true);
-            } else {
+            } else if (app != nullptr) {
                 app->mainQueue().post([shared, copy = page.value()] { shared->noteSubscriptionsFeed(copy, true); });
             }
         }

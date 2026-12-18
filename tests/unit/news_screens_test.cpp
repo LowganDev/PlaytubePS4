@@ -9,6 +9,7 @@
 #include "app/local_library.hpp"
 #include "app/shell/nav_bar.hpp"
 #include "app/shell/screens.hpp"
+#include "app/shell/video_pages.hpp"
 #include "support/shell_harness.hpp"
 
 using namespace playtube;
@@ -199,4 +200,16 @@ TEST_CASE("news: with the Shorts hidden, a new Short lights no dot (no card of i
     shell.session.settings().shorts = true;  // shown: the same Short is new
     shell.session.noteSubscriptionsFeed(page, false);
     CHECK(shell.session.news().subscriptionsHaveNew());
+}
+
+TEST_CASE("news: the home's feed read as Playtube closes (no application left) is not noted") {
+    Shell shell;
+    signIn(shell);
+    freshNews(shell);
+    const app::First feed = app::subscriptionsFeed(shell.session);
+    shell.application.reset();
+    shell.session.synchronous = false;  // as in the app: only tests note inline
+    REQUIRE(feed(core::CancelToken{}).ok());
+    CHECK_FALSE(shell.session.news().subscriptionsHaveNew());
+    shell.session.synchronous = true;
 }
