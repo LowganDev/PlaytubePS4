@@ -447,6 +447,9 @@ private:
         rest_->visible = shown;
         endsAt_->visible = shown;
         live_->visible = !shown;
+        if (!shown && timelineFocused()) {
+            focusRow();  // selected before the streams told a live: the icons, as Down on a live
+        }
         markDirty();
     }
 

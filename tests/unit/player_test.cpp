@@ -875,6 +875,35 @@ TEST_CASE("player: From the start after Play when resumed; the queue before Chan
     }
 }
 
+TEST_CASE("player: Down on a live before its streams arrive: once they do, the icons have the focus, not a hidden timeline") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer(
+        "VISIONOS", R"({"playabilityStatus":{"status":"OK"},"videoDetails":{"title":"Live","isLive":true,)"
+                    R"("channelId":"UCSJ4gkVC6NrvII8umztf0Ow"},"streamingData":{"hlsManifestUrl":")" +
+                        shell.youtube.baseUrl() + R"(/hls/live.m3u8"}})");
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    shell.session.synchronous = false;  // the streams come from a worker, after the Down
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    Event down;
+    down.type = Event::Type::ActionDown;
+    down.action = Action::Down;
+    shell.application->handle(down);  // no frame yet: nothing is known of the video
+    CHECK(focusedTimeline(shell) != nullptr);
+    for (int i = 0; i < 300 && !shows(*shell.application, "LIVE"); ++i) {
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(shows(*shell.application, "LIVE"));
+    CHECK(focusedTimeline(shell) == nullptr);
+    CHECK(focusedIcon(shell) != nullptr);
+    for (int i = 0; i < 50; ++i) {  // what else the player asked for comes back before the shell goes
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    shell.session.synchronous = true;
+}
+
 TEST_CASE("player: the comments in a panel over the playing video; a comment's replies; \xE2\x97\x8B closes it") {
     Shell shell;
     shell.youtube.servePlayableMedia();
