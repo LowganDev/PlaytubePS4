@@ -890,6 +890,9 @@ TEST_CASE("player: Down on a live before its streams arrive: once they do, the i
     down.action = Action::Down;
     shell.application->handle(down);  // no frame yet: nothing is known of the video
     CHECK(focusedTimeline(shell) != nullptr);
+    // the streams already asked for still come back through the main queue; from here mpv starts silent as in the
+    // other tests (its default sound output, where no sound card answers, is SDL's, which leaks at exit)
+    shell.session.synchronous = true;
     for (int i = 0; i < 300 && !shows(*shell.application, "LIVE"); ++i) {
         shell.frames(1);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
