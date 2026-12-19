@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in Playtube doesn't work as it should.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. First, check that you have the latest Playtube: Settings > About > Software update. The bug may already be fixed.
+        If Playtube closed and offered to report the crash with a QR code, use that instead: it fills in what's needed.
+  - type: input
+    id: version
+    attributes:
+      label: Playtube version
+      description: Settings > About > Version
+      placeholder: "1.7.1"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Open the Subscriptions tab
+        2. Press ...
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+  - type: dropdown
+    id: account
+    attributes:
+      label: Signed in to a YouTube account?
+      options:
+        - "Yes"
+        - "No"
+  - type: input
+    id: console
+    attributes:
+      label: Console model and firmware
+      placeholder: "PS4 Slim, 9.00"
+  - type: textarea
+    id: media
+    attributes:
+      label: Photo or video
+      description: Drag a picture or a video of the screen here if it helps.

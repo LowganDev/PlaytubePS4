@@ -1,0 +1,6 @@
+# Blank issues stay open: the crash report's QR code (also in older versions) opens one with its details filled in.
+blank_issues_enabled: true
+contact_links:
+  - name: Latest version and what's new
+    url: https://github.com/LowganDev/PlaytubePS4/releases/latest
+    about: Check that you have the latest Playtube before reporting a bug.

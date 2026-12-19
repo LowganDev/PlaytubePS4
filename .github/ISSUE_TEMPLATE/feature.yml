@@ -1,0 +1,30 @@
+name: Feature request
+description: An idea for Playtube.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One idea per issue, please. Before asking, check that it isn't already in Playtube: the README says what it does, and each release's notes say what's new.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: What Playtube would do, and where (which tab or screen).
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it would make easier, or what problem it solves.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before sending it
+      options:
+        - label: I checked that it isn't already in Playtube (the README, the latest release's notes).
+          required: true
