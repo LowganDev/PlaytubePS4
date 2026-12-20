@@ -9,7 +9,7 @@
 
 namespace playtube::app {
 
-enum class Tab { Home, Search, Subscriptions, Channels, Library, Downloads, Settings };
+enum class Tab { Home, Search, Subscriptions, Library, Downloads, Settings };
 
 // A tab of the navigation bar: focused, it fills with the accent; the current tab is underlined with it.
 class NavTab : public ui::Box {
@@ -46,8 +46,22 @@ private:
     bool focused_ = false;
 };
 
-// The top line of the tab screens: the logo, then the four tabs, the clock, the settings' gear and the account. ✕ on a tab replaces the screen stack with that
-// tab's screen.
+// ↻ beside the gear on the tabs that keep their first page: ✕ loads the tab again at once.
+class ReloadButton : public ui::View {
+public:
+    explicit ReloadButton(std::function<void()> onPress);
+    void onFocusChanged(bool focused) override {
+        focused_ = focused;
+        markDirty();
+    }
+    void draw(NVGcontext* vg) const override;
+
+private:
+    bool focused_ = false;
+};
+
+// The top line of the tab screens: the logo, then the five tabs, the clock, the ↻ (on the tabs that keep their pages),
+// the settings' gear and the account. ✕ on a tab replaces the screen stack with that tab's screen.
 class ClockLabel;
 
 class NavBar : public ui::Box {
@@ -57,6 +71,7 @@ public:
     ui::View* currentTab() const { return current_; }
     // coming into the bar (Up from the content), the focus lands on the current tab
     ui::View* focusEntry() override { return current_ != nullptr ? current_ : ui::Box::focusEntry(); }
+    int roomStep() const { return roomStep_; }  // how many of layout()'s steps were taken to make room
 
 protected:
     // When the line is too long for the screen (a language's long tab names, "Se connecter"), it makes room
@@ -69,6 +84,7 @@ private:
     ui::View* current_ = nullptr;
     ClockLabel* clock_ = nullptr;
     ui::View* spacer_ = nullptr;
+    ui::View* reload_ = nullptr;
     int roomStep_ = 0;  // how many of those steps were taken
 };
 

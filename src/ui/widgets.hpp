@@ -74,10 +74,23 @@ public:
     const std::string& value() const;
     void onFocusChanged(bool focused) override;
     void onThemeChanged() override;
+    // Picked up to be moved: an accent outline and an up-and-down mark before the label (the row keeps its plain
+    // fill, so the outline shows whatever the accent).
+    void setGrabbed(bool grabbed);
+    bool grabbed() const { return grabbed_; }
+    void draw(NVGcontext* vg) const override;
+    // What the setting does, in a sentence or two: the settings page shows it while the row has the focus.
+    void setHelp(std::string text) { help_ = std::move(text); }
+    const std::string& help() const { return help_; }
+    // Called when the row takes the focus.
+    std::function<void(const ValueRow&)> onFocus;
 
 private:
     void refresh();
     bool focused_ = false;
+    bool grabbed_ = false;
+    std::string help_;
+    float basePaddingLeft_ = 0;
     Label* label_;
     Label* value_;
 };

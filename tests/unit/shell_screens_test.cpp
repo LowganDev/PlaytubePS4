@@ -179,8 +179,6 @@ TEST_CASE("L1 and R1 go to the previous and the next tab, from anywhere on a tab
     step(Action::R1);
     CHECK(tab() == app::Tab::Subscriptions);
     step(Action::R1);
-    CHECK(tab() == app::Tab::Channels);
-    step(Action::R1);
     CHECK(tab() == app::Tab::Library);
     step(Action::R1);
     CHECK(tab() == app::Tab::Downloads);
@@ -194,8 +192,7 @@ TEST_CASE("L1 and R1 go to the previous and the next tab, from anywhere on a tab
     step(Action::L1);
     CHECK(tab() == app::Tab::Library);
     step(Action::L1);
-    CHECK(tab() == app::Tab::Channels);
-    step(Action::L1);
+    CHECK(tab() == app::Tab::Subscriptions);
     step(Action::L1);
     step(Action::L1);
     CHECK(tab() == app::Tab::Home);
@@ -317,7 +314,16 @@ TEST_CASE("what's new: the settings open the changelog shipped with Playtube, ne
     CHECK(shows(*s.shell.application, "What's new"));
     CHECK(shows(*s.shell.application, versions[0].version));
     CHECK(shows(*s.shell.application, versions[0].date));
-    CHECK(shows(*s.shell.application, "\xE2\x80\xA2 " + versions[0].entries[0]));
+    // a category heading shows as its text alone; the first entry that is not one, with its bullet
+    const auto& notes = versions[0].entries;
+    const auto heading = std::find_if(notes.begin(), notes.end(), [](const app::Note& note) { return note.heading; });
+    if (heading != notes.end()) {
+        CHECK(shows(*s.shell.application, heading->text));
+        CHECK_FALSE(shows(*s.shell.application, "\xE2\x80\xA2 " + heading->text));
+    }
+    const auto entry = std::find_if(notes.begin(), notes.end(), [](const app::Note& note) { return !note.heading; });
+    REQUIRE(entry != notes.end());
+    CHECK(shows(*s.shell.application, "\xE2\x80\xA2 " + entry->text));
     CHECK(shows(*s.shell.application, versions[1].version));
     s.shell.press(Action::Back);
     s.shell.frames(5);

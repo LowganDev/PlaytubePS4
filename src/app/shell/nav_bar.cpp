@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <vector>
 
 #include "app/shell/chrome.hpp"
@@ -12,6 +13,7 @@
 #include "core/utf.hpp"
 #include "ui/application.hpp"
 #include "ui/draw.hpp"
+#include "ui/icon_button.hpp"
 #include "ui/i18n.hpp"
 #include "ui/theme.hpp"
 
@@ -20,6 +22,7 @@ namespace playtube::app {
 namespace {
 
 constexpr float kUnderline = 3;
+constexpr float kReloadSize = 52;  // the ↻, as wide as the gear
 
 }  // namespace
 
@@ -92,7 +95,6 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
     const std::pair<Tab, const char*> tabs[] = {{Tab::Home, "shell.tab.home"},
                                                 {Tab::Search, "shell.tab.search"},
                                                 {Tab::Subscriptions, "shell.tab.subscriptions"},
-                                                {Tab::Channels, "shell.tab.channels"},
                                                 {Tab::Library, "shell.tab.library"},
                                                 {Tab::Downloads, "shell.tab.downloads"}};
     for (const auto& tab : tabs) {
@@ -104,8 +106,6 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
         auto* view = add<NavTab>(ui::tr(tab.second), which == current, std::move(press));
         if (which == Tab::Subscriptions) {  // a dot while something is new since the last visit
             view->badge = [shared] { return shared->news().subscriptionsHaveNew(); };
-        } else if (which == Tab::Channels) {
-            view->badge = [shared] { return shared->news().channelsHaveNew(); };
         }
         if (which == current) {
             current_ = view;
@@ -119,6 +119,22 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
     clock->margin = {0, ui::theme().spacingL, 0, 0};
     clock->align = ui::TextAlign::Right;  // its width is that of the widest time: the time stays by the gear
     clock_ = clock;
+    const bool keeps = current == Tab::Home || current == Tab::Subscriptions || current == Tab::Library;
+    if (keeps) {
+        auto* reload = add<ReloadButton>([shared, current] {
+            // the tab's kept pages, so that opening it asks YouTube again (and keeps the new ones 10 minutes)
+            if (current == Tab::Home) {
+                shared->dropKeptHome();
+            } else if (current == Tab::Subscriptions) {
+                shared->dropKeptSubscriptions();  // its videos and its channels' row
+            } else {
+                shared->dropKept("library/");
+            }
+            openTab(*shared, current);
+        });
+        reload->margin = {0, ui::theme().spacingS, 0, 0};
+        reload_ = reload;
+    }
     std::function<void()> settings;
     if (current != Tab::Settings) {
         settings = [shared] { openTab(*shared, Tab::Settings); };
@@ -139,7 +155,14 @@ NavBar::NavBar(AppSession& session, Tab current) : ui::Box(ui::Axis::Row), tab_(
 }
 
 void NavBar::layout(ui::TextMetrics& metrics) {
-    const auto tooLong = [&] { return ui::Box::measure({100000.0f, frame.height}, metrics).width > frame.width + 0.5f; };
+    // the ↻'s room (with its gap and margin) counts on the tabs without it too: every tab takes the same steps, so
+    // nothing shifts from one tab to the next
+    const auto reloadRoom = [&] {
+        return reload_ != nullptr ? 0.0f : kReloadSize + gap + (roomStep_ < 2 ? ui::theme().spacingS : 0.0f);
+    };
+    const auto tooLong = [&] {
+        return ui::Box::measure({100000.0f, frame.height}, metrics).width + reloadRoom() > frame.width + 0.5f;
+    };
     while (roomStep_ < 4 && tooLong()) {
         ++roomStep_;
         if (roomStep_ == 1) {
@@ -147,6 +170,9 @@ void NavBar::layout(ui::TextMetrics& metrics) {
         } else if (roomStep_ == 2) {  // less space after the logo and between the clock and the gear
             spacer_->width = ui::SizeSpec::fixed(ui::theme().spacingS);
             clock_->margin.right = ui::theme().spacingS;
+            if (reload_ != nullptr) {
+                reload_->margin.right = 0;
+            }
         } else if (roomStep_ == 3) {
             gap = 0;
             for (const auto& child : children()) {
@@ -224,6 +250,35 @@ void SettingsGear::draw(NVGcontext* vg) const {
     }
 }
 
+ReloadButton::ReloadButton(std::function<void()> onPress) {
+    name = "reload";
+    focusable = true;
+    drawsOwnFocus = true;
+    width = ui::SizeSpec::fixed(kReloadSize);
+    height = ui::SizeSpec::fixed(kReloadSize);
+    bind(platform::Action::Confirm, ui::tr("shell.reload"), [onPress = std::move(onPress)] {
+        if (onPress) {
+            onPress();
+        }
+        return true;
+    });
+}
+
+void ReloadButton::draw(NVGcontext* vg) const {
+    const ui::Theme& t = ui::theme();
+    if (focused_) {
+        nvgBeginPath(vg);
+        nvgCircle(vg, frame.width / 2, frame.height / 2, frame.width / 2);
+        nvgFillColor(vg, ui::nvgColor(t.controlFocused));
+        nvgFill(vg);
+    }
+    constexpr float kIcon = 30;
+    nvgSave(vg);
+    nvgTranslate(vg, (frame.width - kIcon) / 2, (frame.height - kIcon) / 2);
+    ui::drawIconShape(vg, ui::Icon::Restart, kIcon, 2.5f, focused_ ? t.onAccent : t.textSecondary);
+    nvgRestore(vg);
+}
+
 void openTab(AppSession& session, Tab tab) {
     if (ui::Application* app = ui::Application::current()) {
         app->replace(makeTab(session, tab));
@@ -231,9 +286,9 @@ void openTab(AppSession& session, Tab tab) {
 }
 
 void bindTabKeys(ui::View& screen, AppSession& session, Tab current) {
-    static constexpr Tab kOrder[] = {Tab::Home,    Tab::Search,    Tab::Subscriptions, Tab::Channels,
+    static constexpr Tab kOrder[] = {Tab::Home,    Tab::Search,    Tab::Subscriptions,
                                      Tab::Library, Tab::Downloads, Tab::Settings};
-    static constexpr int kCount = 7;
+    static constexpr int kCount = static_cast<int>(std::size(kOrder));
     int index = 0;
     for (int i = 0; i < kCount; ++i) {
         if (kOrder[i] == current) {

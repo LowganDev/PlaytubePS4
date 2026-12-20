@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <iterator>
 #include <utility>
 
 #include "app/shell/chrome.hpp"
@@ -400,6 +401,92 @@ void AppSession::setChannelFeed(const std::string& channelId, std::vector<youtub
     channelFeeds_[channelId] = {std::move(videos), now};
 }
 
+void AppSession::checkKeptAccount() const {
+    const bool signedIn = account_.signedIn();
+    if (keptSignedIn_ && *keptSignedIn_ != signedIn) {
+        kept_.clear();
+        keptChannels_.reset();
+        ++keptEpoch_;
+    }
+    keptSignedIn_ = signedIn;
+}
+
+unsigned AppSession::keptEpoch() const {
+    std::lock_guard<std::mutex> lock(keptMutex_);
+    checkKeptAccount();
+    return keptEpoch_;
+}
+
+std::optional<youtube::VideoPage> AppSession::keptPage(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(keptMutex_);
+    checkKeptAccount();
+    const auto found = kept_.find(key);
+    if (found == kept_.end()) {
+        return std::nullopt;
+    }
+    const std::int64_t age = clockNow() - found->second.at;
+    return age >= 0 && age < kKeptSeconds ? std::optional<youtube::VideoPage>(found->second.page) : std::nullopt;
+}
+
+bool AppSession::isKept(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(keptMutex_);
+    checkKeptAccount();
+    const auto found = kept_.find(key);
+    if (found == kept_.end()) {
+        return false;
+    }
+    const std::int64_t age = clockNow() - found->second.at;
+    return age >= 0 && age < kKeptSeconds;
+}
+
+void AppSession::keepPage(const std::string& key, youtube::VideoPage page, std::optional<unsigned> epoch) {
+    std::lock_guard<std::mutex> lock(keptMutex_);
+    checkKeptAccount();
+    if (epoch && *epoch != keptEpoch_) {
+        return;  // asked before a sign-in, a sign-out or a drop: not for what is shown now
+    }
+    kept_[key] = {std::move(page), clockNow()};
+}
+
+std::optional<std::vector<youtube::Channel>> AppSession::keptChannels() const {
+    std::lock_guard<std::mutex> lock(keptMutex_);
+    checkKeptAccount();
+    const std::int64_t age = clockNow() - keptChannelsAt_;
+    return keptChannels_ && age >= 0 && age < kKeptSeconds ? keptChannels_ : std::nullopt;
+}
+
+void AppSession::keepChannels(std::vector<youtube::Channel> channels, std::optional<unsigned> epoch) {
+    std::lock_guard<std::mutex> lock(keptMutex_);
+    checkKeptAccount();
+    if (epoch && *epoch != keptEpoch_) {
+        return;
+    }
+    keptChannels_ = std::move(channels);
+    keptChannelsAt_ = clockNow();
+}
+
+void AppSession::dropKept(const std::string& prefix) {
+    std::lock_guard<std::mutex> lock(keptMutex_);
+    checkKeptAccount();
+    ++keptEpoch_;
+    for (auto it = kept_.begin(); it != kept_.end();) {
+        it = it->first.compare(0, prefix.size(), prefix) == 0 ? kept_.erase(it) : std::next(it);
+    }
+    if (prefix.empty() || prefix.rfind("channels", 0) == 0) {  // the Subscriptions tab's channels are kept apart
+        keptChannels_.reset();
+    }
+}
+
+void AppSession::dropKeptHome() {
+    dropKept("home/");
+    dropKept(kSubscriptionsKey);
+}
+
+void AppSession::dropKeptSubscriptions() {
+    dropKept(kSubscriptionsKey);
+    dropKept("channels");
+}
+
 NewsTracker& AppSession::news() {
     const bool signedIn = account_.signedIn();
     if (newsSignedIn_ && *newsSignedIn_ != signedIn) {
@@ -415,10 +502,6 @@ void AppSession::noteSubscriptionsFeed(const youtube::VideoPage& page, bool sign
     if (signedIn != account_.signedIn()) {
         return;  // read for an account that left meanwhile
     }
-    std::optional<std::vector<std::string>> marks;
-    if (signedIn) {
-        marks = page.newChannels;
-    }
     // Shorts hidden: no card of theirs shows, so none of them is new
     std::vector<youtube::Video> shown;
     for (const youtube::Video& video : page.items) {
@@ -427,7 +510,7 @@ void AppSession::noteSubscriptionsFeed(const youtube::VideoPage& page, bool sign
         }
     }
     const unsigned before = news().generation();
-    news().noteFeed(shown, std::move(marks));
+    news().noteFeed(shown);
     if (news().generation() != before) {
         if (ui::Application* app = ui::Application::current()) {
             app->root().markDirty();  // the tabs' dots, wherever they are

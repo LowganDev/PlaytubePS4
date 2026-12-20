@@ -176,6 +176,7 @@ ValueRow::ValueRow(std::string label, std::string value, std::function<void()> o
     align = Align::SpaceBetween;
     crossAlign = CrossAlign::Center;
     gap = theme().spacingL;
+    basePaddingLeft_ = padding.left;
     label_ = add<Label>(std::move(label), FontStyle{theme().fontBody, FontWeight::Regular});
     label_->width = SizeSpec::fill();  // what the value leaves: a long label is cut, the value stays in the row
     label_->rightToLeft = Label::RightToLeft::Start;  // the name at the left, its value at the right, whatever the script
@@ -193,9 +194,50 @@ void ValueRow::setValue(std::string value) { value_->setText(std::move(value)); 
 
 const std::string& ValueRow::value() const { return value_->text(); }
 
+void ValueRow::setGrabbed(bool grabbed) {
+    if (grabbed_ == grabbed) {
+        return;
+    }
+    grabbed_ = grabbed;
+    padding.left = basePaddingLeft_ + (grabbed ? 40.0f : 0.0f);  // room for the mark
+    refresh();
+    markDirty();
+}
+
+void ValueRow::draw(NVGcontext* vg) const {
+    Box::draw(vg);
+    if (!grabbed_) {
+        return;
+    }
+    const float width = 4;
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, width / 2, width / 2, frame.width - width, frame.height - width, cornerRadius);
+    nvgStrokeColor(vg, nvgColor(theme().accent));
+    nvgStrokeWidth(vg, width);
+    nvgStroke(vg);
+    // two small triangles, one over the other (simple paths: no font glyph on the CPU renderer)
+    const float cx = basePaddingLeft_ + 8;
+    const float cy = frame.height / 2;
+    const float half = 9;
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, cx, cy - 4 - half);
+    nvgLineTo(vg, cx + half, cy - 4);
+    nvgLineTo(vg, cx - half, cy - 4);
+    nvgClosePath(vg);
+    nvgMoveTo(vg, cx, cy + 4 + half);
+    nvgLineTo(vg, cx - half, cy + 4);
+    nvgLineTo(vg, cx + half, cy + 4);
+    nvgClosePath(vg);
+    nvgFillColor(vg, nvgColor(theme().accent));
+    nvgFill(vg);
+}
+
 void ValueRow::onFocusChanged(bool focused) {
     focused_ = focused;
     refresh();
+    if (focused && onFocus) {
+        onFocus(*this);
+    }
 }
 
 void ValueRow::onThemeChanged() {
@@ -204,10 +246,11 @@ void ValueRow::onThemeChanged() {
 }
 
 void ValueRow::refresh() {
-    background = focused_ ? theme().controlFocused : theme().control;
-    label_->color = focused_ ? theme().onAccent : theme().text;
+    const bool lit = focused_ && !grabbed_;
+    background = lit ? theme().controlFocused : theme().control;
+    label_->color = lit ? theme().onAccent : theme().text;
     label_->style.weight = focused_ ? FontWeight::SemiBold : FontWeight::Regular;
-    value_->color = focused_ ? theme().onAccent : theme().textSecondary;
+    value_->color = lit ? theme().onAccent : theme().textSecondary;
     label_->markDirty();
     value_->markDirty();
 }

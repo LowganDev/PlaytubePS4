@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include "ui/draw.hpp"
 #include "ui/i18n.hpp"
@@ -24,6 +25,7 @@ constexpr float kPillPadY = 9;
 constexpr float kPillRadius = 12;
 constexpr float kPillGap = 15;
 constexpr float kPi = 3.14159265f;
+constexpr std::uint8_t kDimmedAlpha = 0x70;  // 44 %: still readable on the dark picture
 
 void line(NVGcontext* vg, float x0, float y0, float x1, float y1) {
     nvgMoveTo(vg, x0, y0);
@@ -88,6 +90,13 @@ void IconButton::setLabelAlign(CrossAlign align) {
     markDirty();
 }
 
+void IconButton::setDimmed(bool dimmed) {
+    if (dimmed != dimmed_) {
+        dimmed_ = dimmed;
+        markDirty();
+    }
+}
+
 void IconButton::onFocusChanged(bool focused) {
     focused_ = focused;
     markDirty();
@@ -95,7 +104,16 @@ void IconButton::onFocusChanged(bool focused) {
 
 Color IconButton::fillColor() const { return focused_ ? Color{0xFF, 0xFF, 0xFF, 0xFF} : Color{0xFF, 0xFF, 0xFF, 0x24}; }
 
-Color IconButton::iconColor() const { return focused_ ? Color{0x0A, 0x0A, 0x0C, 0xFF} : theme().text; }
+Color IconButton::iconColor() const {
+    if (focused_) {
+        return Color{0x0A, 0x0A, 0x0C, 0xFF};
+    }
+    Color color = theme().text;
+    if (dimmed_) {
+        color.a = kDimmedAlpha;
+    }
+    return color;
+}
 
 void IconButton::draw(NVGcontext* vg) const {
     nvgBeginPath(vg);
@@ -209,6 +227,34 @@ void drawIconShape(NVGcontext* vg, Icon icon, float size, float strokePx, Color 
         nvgLineTo(vg, 12, 4);
         nvgLineTo(vg, 9, 7);
         nvgStroke(vg);
+        break;
+    case Icon::Repeat:
+    case Icon::RepeatOnce:
+        // two arrows chasing each other: the upper one heading right, the lower one heading left
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, 4, 12);
+        nvgLineTo(vg, 4, 9);
+        nvgArcTo(vg, 4, 6, 7, 6, 3);
+        nvgLineTo(vg, 19, 6);
+        nvgMoveTo(vg, 16, 3);
+        nvgLineTo(vg, 19, 6);
+        nvgLineTo(vg, 16, 9);
+        nvgMoveTo(vg, 20, 12);
+        nvgLineTo(vg, 20, 15);
+        nvgArcTo(vg, 20, 18, 17, 18, 3);
+        nvgLineTo(vg, 5, 18);
+        nvgMoveTo(vg, 8, 15);
+        nvgLineTo(vg, 5, 18);
+        nvgLineTo(vg, 8, 21);
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        if (icon == Icon::RepeatOnce) {  // a 1 between the arrows
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, 10.5f, 10.5f);
+            nvgLineTo(vg, 12.5f, 9);
+            nvgLineTo(vg, 12.5f, 15);
+            nvgStroke(vg);
+        }
         break;
     case Icon::Like:
     case Icon::LikeFilled:

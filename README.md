@@ -42,7 +42,8 @@ No ads, sponsor segments skipped, your account if you want it.</p>
   history, watch later and playlists; like, subscribe, save; what you watch goes into your YouTube history (a
   setting turns it off).
 - **Or no account at all:** follow channels and keep a history on the console only, tied to no Google account.
-- **Channels:** your subscribed channels in a tab of their own, with their subscribers, and a dot on what is new.
+- **Subscriptions:** a row of your channels at the top, those with the newest videos first, then their latest videos,
+  with a dot on what is new.
 - **Live chat** beside a live stream, and **comments** beside a video, with dislike counts from
   [Return YouTube Dislike](https://returnyoutubedislike.com).
 - **Shorts only when you want them:** a setting hides them everywhere but in search.

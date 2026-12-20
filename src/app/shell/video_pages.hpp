@@ -26,6 +26,8 @@ public:
     int count() const;
     // the videos loaded so far, in order
     const std::vector<youtube::Video>& videos() const;
+    // Applies `change` to every video loaded and redraws the cards bound to them (the focus stays).
+    void update(const std::function<void(youtube::Video&)>& change);
     // Shorts left out of every page (the setting off; never in search)
     bool hideShorts = false;
 
@@ -52,6 +54,9 @@ using First = std::function<core::Result<youtube::VideoPage>(const core::CancelT
 First signedInFeed(AppSession& session, const char* browseId);
 // The subscriptions' feed (signed in), noted for what is new in it (the dots) once read.
 First subscriptionsFeed(AppSession& session);
+// `first`'s page kept under `key` (AppSession::keepPage): the kept page while fresh, else `first` runs and an ok
+// result with videos is kept. Only first pages are kept, never the next ones.
+First kept(AppSession& session, std::string key, First first);
 VideoPages::Fetch signedInFeedMore(AppSession& session);
 // What ✕ and □ do on a card.
 VideosSource::Action playAction(AppSession& session);

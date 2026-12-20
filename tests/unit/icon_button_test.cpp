@@ -114,7 +114,8 @@ TEST_CASE("icon button: drawn fill follows focus, every icon draws, the pill sho
     // every icon leaves ink inside the 39 px box
     for (Icon icon : {Icon::Play, Icon::Pause, Icon::Restart, Icon::Like, Icon::LikeFilled, Icon::Dislike,
                       Icon::DislikeFilled, Icon::Comments, Icon::LiveChat, Icon::Save, Icon::Bell,
-                      Icon::BellTicked, Icon::Queue, Icon::Captions, Icon::Settings, Icon::Channel}) {
+                      Icon::BellTicked, Icon::Queue, Icon::Captions, Icon::Settings, Icon::Channel, Icon::Repeat,
+                      Icon::RepeatOnce}) {
         f.button->setIcon(icon);
         c.drawButton(*f.button);
         int dark = 0;
@@ -253,4 +254,32 @@ TEST_CASE("icons: each category icon draws ink inside its square") {
         CHECK(inside >= 40);
         CHECK(outside == 0);
     }
+}
+
+TEST_CASE("icon button: a dimmed icon is drawn fainter until it has the focus; the repeat's \"1\" adds ink") {
+    Fixture f;
+    Canvas c;
+    REQUIRE(c.vg != nullptr);
+    CHECK_FALSE(f.button->dimmed());
+    CHECK(f.button->iconColor().a == 0xFF);
+    f.button->setDimmed(true);
+    CHECK(f.button->dimmed());
+    CHECK(f.button->iconColor().a < 0xFF);
+    f.button->onFocusChanged(true);
+    CHECK(f.button->iconColor().a == 0xFF);  // focused: dark and plain, it must read
+    f.button->onFocusChanged(false);
+    f.button->setDimmed(false);
+    // light lines on the black ground: the lit pixels in the icon's box
+    auto lit = [&](Icon icon) {
+        f.button->setIcon(icon);
+        c.drawButton(*f.button);
+        int n = 0;
+        for (int y = 100 + 22; y < 100 + 62; ++y) {
+            for (int x = 50 + 22; x < 50 + 62; ++x) {
+                n += c.at(x, y)[0] > 128 ? 1 : 0;
+            }
+        }
+        return n;
+    };
+    CHECK(lit(Icon::RepeatOnce) > lit(Icon::Repeat));
 }

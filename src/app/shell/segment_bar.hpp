@@ -19,6 +19,7 @@ public:
     void setChapters(std::vector<double> starts);
     bool selected() const { return selected_; }
     double loadedUntil() const { return loadedUntil_; }  // for tests
+    double position() const { return position_; }        // for tests
 
     void onFocusChanged(bool focused) override;
     void draw(NVGcontext* vg) const override;

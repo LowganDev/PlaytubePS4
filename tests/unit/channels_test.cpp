@@ -52,3 +52,20 @@ TEST_CASE("channels: those with the newest videos of the subscriptions feed come
     CHECK(channels[2].name == "Alpha");
     CHECK(channels[3].name == "Delta");
 }
+
+TEST_CASE("channels: a video is its channel's by the channel's id when both carry one (a channel renamed since)") {
+    std::vector<Channel> channels(2);
+    channels[0].id = "UCaaaaaaaaaaaaaaaaaaaaa1";
+    channels[0].name = "Alpha";
+    channels[1].id = "UCaaaaaaaaaaaaaaaaaaaaa2";
+    channels[1].name = "Beta (old name)";
+    std::vector<Video> feed(2);
+    feed[0].channelId = "UCaaaaaaaaaaaaaaaaaaaaa2";
+    feed[0].channelName = "Beta";
+    feed[1].channelId = "UCaaaaaaaaaaaaaaaaaaaaa9";  // another channel of the same name
+    feed[1].channelName = "Alpha";
+    orderByNewestVideo(channels, feed);
+    REQUIRE(channels.size() == 2);
+    CHECK(channels[0].name == "Beta (old name)");
+    CHECK(channels[1].name == "Alpha");
+}

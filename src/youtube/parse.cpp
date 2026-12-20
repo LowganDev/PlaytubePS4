@@ -764,11 +764,10 @@ core::Result<std::vector<Channel>> parseChannelTiles(std::string_view text) {
 void orderByNewestVideo(std::vector<Channel>& channels, const std::vector<Video>& feed) {
     std::vector<Channel> front;
     for (const Video& video : feed) {
-        if (video.channelName.empty()) {
-            continue;
-        }
-        const auto found = std::find_if(channels.begin(), channels.end(),
-                                        [&](const Channel& c) { return c.name == video.channelName; });
+        const auto found = std::find_if(channels.begin(), channels.end(), [&](const Channel& c) {
+            return !c.id.empty() && !video.channelId.empty() ? c.id == video.channelId
+                                                             : !c.name.empty() && c.name == video.channelName;
+        });
         if (found != channels.end()) {
             front.push_back(std::move(*found));
             channels.erase(found);
@@ -838,15 +837,6 @@ core::Result<VideoPage> parseTiles(std::string_view text) {
             video.percentWatched = boundedInt(json::integer(overlay, "percentDurationWatched", -1), -1, 100, -1);
         });
         add(page, std::move(video));
-    });
-    // the subscriptions' channel tabs that YouTube marks as having something new
-    forEach(doc->root(), "tabRenderer", [&](V tab) {
-        if (json::string(at(tab, "presentationStyle"), "style") == "NEW_CONTENT" && page.newChannels.size() < 500) {
-            const std::string title = json::string(tab, "title");
-            if (!title.empty()) {
-                page.newChannels.push_back(title);
-            }
-        }
     });
     // the page's own continuation (the list of rows), else the first one found
     for (const char* list : {"sectionListRenderer", "sectionListContinuation", "gridContinuation", "gridRenderer"}) {

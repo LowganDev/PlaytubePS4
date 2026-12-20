@@ -15,6 +15,7 @@
 #include "render/nvg_sw.hpp"
 #include "render/raster.hpp"
 #include "support/shell_harness.hpp"
+#include "ui/hints.hpp"
 #include "ui/i18n.hpp"
 #include "ui/nvg_backend.hpp"
 #include "ui/theme.hpp"
@@ -283,4 +284,103 @@ TEST_CASE("settings: a download started from the cards' banner shows its progres
     CHECK(row->value() == "Ready to install");
     shell.session.synchronous = true;
     core::setDataRoot({});
+}
+
+namespace {
+
+ui::Label* helpLabel(Shell& shell) {
+    return dynamic_cast<ui::Label*>(anyNamed(*shell.application->top(), "setting help"));
+}
+
+// every setting row of the page on top
+std::vector<ui::ValueRow*> pageRows(Shell& shell) {
+    std::vector<ui::ValueRow*> rows;
+    findViews<ui::ValueRow>(*shell.application->top(), rows);
+    return rows;
+}
+
+// the six pages, one after the other, in the language now loaded: `check` runs on each
+template <typename Check>
+void eachPage(Shell& shell, Check check) {
+    const app::SettingsPage pages[] = {app::SettingsPage::Display,      app::SettingsPage::Playback,
+                                       app::SettingsPage::HomeVideos,   app::SettingsPage::SponsorBlock,
+                                       app::SettingsPage::Account,      app::SettingsPage::About};
+    for (const app::SettingsPage page : pages) {
+        openSettings(shell);
+        shell.application->push(app::makeSettingsPage(shell.session, page));
+        shell.frames(5);
+        CAPTURE(static_cast<int>(page));
+        check();
+    }
+}
+
+}  // namespace
+
+TEST_CASE("settings: a page's help line says what the focused setting does and follows the focus") {
+    Shell shell;
+    openSettings(shell);
+    openSettingsPage(shell, "Display");
+    ui::Label* help = helpLabel(shell);
+    REQUIRE(help != nullptr);
+    ui::ValueRow* language = valueRow(shell, "Language");
+    REQUIRE(language != nullptr);
+    REQUIRE(shell.application->focus().focus(language));
+    shell.frames(2);
+    CHECK(help->text() == ui::tr("settings.help.language"));
+    CHECK(language->help() == ui::tr("settings.help.language"));
+    shell.press(Action::Down);
+    CHECK(help->text() == ui::tr("settings.help.interface_size"));
+    shell.press(Action::Up);
+    CHECK(help->text() == ui::tr("settings.help.language"));
+}
+
+TEST_CASE("settings: every setting row of the six pages has a help line") {
+    for (const bool signedInUser : {false, true}) {
+        Shell shell;
+        if (signedInUser) {
+            signIn(shell);
+        }
+        std::size_t rows = 0;
+        eachPage(shell, [&] {
+            CHECK(helpLabel(shell) != nullptr);
+            for (ui::ValueRow* row : pageRows(shell)) {
+                CAPTURE(firstText(*row));
+                CHECK_FALSE(row->help().empty());
+                ++rows;
+            }
+        });
+        CHECK(rows == (signedInUser ? 25u : 26u));  // the Account page: 4 rows signed out, 3 signed in
+    }
+}
+
+TEST_CASE("settings: a long help text takes two lines at most and stays above the hints") {
+    // the languages whose texts run longest (Turkish the longest), then French, which the other tests keep
+    for (const char* language : {"de", "ru", "tr", "fr"}) {
+        CAPTURE(language);
+        Shell shell;
+        shell.metrics.widthFactor = 0.6f;  // the real fonts are nearer 0.6 of their size than 0.5
+        ui::translator().load(std::string(PLAYTUBE_SOURCE_DIR) + "/resources/i18n", language);
+        for (const bool signedInUser : {false, true}) {
+            if (signedInUser) {
+                signIn(shell);
+            }
+            eachPage(shell, [&] {
+                ui::Label* help = helpLabel(shell);
+                REQUIRE(help != nullptr);
+                for (ui::ValueRow* row : pageRows(shell)) {
+                    REQUIRE(shell.application->focus().focus(row));
+                    shell.frames(2);
+                    CAPTURE(row->help());
+                    CHECK(help->text() == row->help());
+                    CHECK(help->lines().size() <= 2);
+                    REQUIRE_FALSE(help->lines().empty());
+                    CHECK(help->lines().back().find("\xE2\x80\xA6") == std::string::npos);  // not cut short with a …
+                    const ui::Rect frame = help->absoluteFrame();
+                    CHECK(frame.y + frame.height <= 1080 - ui::kHintsReach);
+                    // the rows scroll above it, never under it
+                    CHECK(row->absoluteFrame().y + row->frame.height <= frame.y + 1);
+                }
+            });
+        }
+    }
 }

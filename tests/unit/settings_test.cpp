@@ -10,6 +10,7 @@
 
 #include "app/settings.hpp"
 #include "core/file_io.hpp"
+#include "core/json.hpp"
 #include "ui/theme.hpp"
 
 using namespace playtube;
@@ -129,7 +130,7 @@ TEST_CASE("YouTube settings: defaults, round trip, and values out of range repla
     settings.preloadMinutes = app::kPreloadWhole;
     settings.sponsorCategories = {"intro", "outro"};
     settings.customTopics = true;
-    settings.homeTopics = {"Cuisine", "Jardinage"};
+    settings.homeRows = app::defaultHomeRows({"Cuisine", "Jardinage"});
     settings.invidious = "https://invidious.example";
     REQUIRE(app::saveSettings(path, settings));
     const app::Settings loaded = app::loadSettings(path);
@@ -138,7 +139,7 @@ TEST_CASE("YouTube settings: defaults, round trip, and values out of range repla
     CHECK(loaded.preloadMinutes == app::kPreloadWhole);
     CHECK(loaded.sponsorCategories == std::vector<std::string>{"intro", "outro"});
     CHECK(loaded.customTopics);
-    CHECK(loaded.homeTopics == std::vector<std::string>{"Cuisine", "Jardinage"});
+    CHECK(app::topicsOf(loaded.homeRows) == std::vector<std::string>{"Cuisine", "Jardinage"});
     CHECK(loaded.invidious == "https://invidious.example");
 
     REQUIRE(core::writeFileAtomic(path, R"({"maxHeight":4320,"sponsorCategories":["sponsor","made-up"],)"
@@ -147,7 +148,7 @@ TEST_CASE("YouTube settings: defaults, round trip, and values out of range repla
     CHECK(odd.maxHeight == 1080);
     CHECK(odd.sponsorCategories == std::vector<std::string>{"sponsor"});
     CHECK(odd.customTopics);
-    CHECK(odd.homeTopics == std::vector<std::string>{"Ok"});
+    CHECK(app::topicsOf(odd.homeRows) == std::vector<std::string>{"Ok"});
     CHECK(odd.invidious.empty());
 }
 
@@ -168,8 +169,9 @@ TEST_CASE("home topics: trimmed, no duplicates, at most 12") {
     for (int i = 0; i < 20; ++i) {
         app::addTopic(settings, "Topic " + std::to_string(i));
     }
-    CHECK(settings.homeTopics.size() == 12);
-    CHECK(settings.homeTopics.front() == "Cuisine");
+    const auto topics = app::topicsOf(settings.homeRows);
+    CHECK(topics.size() == 12);
+    CHECK(topics.front() == "Cuisine");
     CHECK(settings.customTopics);
 }
 
@@ -180,4 +182,96 @@ TEST_CASE("Invidious addresses: no query, fragment or user part; the scheme in a
     CHECK(app::cleanInvidious("https://inv.example#x").empty());
     CHECK(app::cleanInvidious("https://user@inv.example").empty());
     CHECK(app::cleanInvidious("https:///path").empty());
+}
+
+namespace {
+
+app::HomeRow built(app::HomeRowKind kind, bool on) { return app::HomeRow{kind, "", on}; }
+app::HomeRow topicRow(const std::string& name) { return app::HomeRow{app::HomeRowKind::Topic, name, true}; }
+
+std::vector<app::HomeRow> mixedRows() {
+    using K = app::HomeRowKind;
+    return {topicRow("Music"), built(K::History, true), built(K::ForYou, false), built(K::Subscriptions, true),
+            topicRow("Gaming")};
+}
+
+bool same(const std::vector<app::HomeRow>& a, const std::vector<app::HomeRow>& b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].kind != b[i].kind || a[i].topic != b[i].topic || a[i].on != b[i].on) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+TEST_CASE("home rows: round trip of built-in rows and topics, in order") {
+    TempDir dir;
+    const std::string path = dir.path + "/settings.json";
+    app::Settings settings;
+    settings.customTopics = true;
+    settings.homeRows = mixedRows();
+    REQUIRE(app::saveSettings(path, settings));
+    const app::Settings loaded = app::loadSettings(path);
+    CHECK(loaded.customTopics);
+    CHECK(same(loaded.homeRows, mixedRows()));
+}
+
+TEST_CASE("home rows: a settings.json of 1.7 reads as For you, History off, Subscriptions, then its topics") {
+    TempDir dir;
+    const std::string path = dir.path + "/settings.json";
+    REQUIRE(core::writeFileAtomic(path, R"({"homeTopics":["A","B"]})"));
+    const app::Settings loaded = app::loadSettings(path);
+    CHECK(loaded.customTopics);
+    CHECK(same(loaded.homeRows, app::defaultHomeRows({"A", "B"})));
+    const auto& rows = loaded.homeRows;
+    REQUIRE(rows.size() == 5);
+    CHECK(rows[0].kind == app::HomeRowKind::ForYou);
+    CHECK(rows[0].on);
+    CHECK(rows[1].kind == app::HomeRowKind::History);
+    CHECK_FALSE(rows[1].on);
+    CHECK(rows[2].kind == app::HomeRowKind::Subscriptions);
+    CHECK(rows[2].on);
+}
+
+TEST_CASE("home rows: the topics are also written as homeTopics for older versions") {
+    TempDir dir;
+    const std::string path = dir.path + "/settings.json";
+    app::Settings settings;
+    settings.customTopics = true;
+    settings.homeRows = mixedRows();
+    REQUIRE(app::saveSettings(path, settings));
+    std::string text;
+    REQUIRE(core::readSmallFile(path, 65536, text) == core::ReadStatus::Ok);
+    const auto doc = core::json::Document::parse(text);
+    REQUIRE(doc);
+    CHECK(core::json::strings(doc->root(), "homeTopics") == std::vector<std::string>{"Music", "Gaming"});
+}
+
+TEST_CASE("home rows: at most 12 topics, the built-in rows not counted") {
+    app::Settings settings;
+    settings.homeRows = app::defaultHomeRows({});
+    for (int i = 0; i < 20; ++i) {
+        app::addTopic(settings, "T" + std::to_string(i));
+    }
+    CHECK(app::topicsOf(settings.homeRows).size() == 12);
+    CHECK(settings.homeRows.size() == 15);
+    CHECK(app::topicsFull(settings));
+    CHECK_FALSE(app::addTopic(settings, "One more"));
+}
+
+TEST_CASE("home rows: a missing built-in comes back in its default place, a repeated one is dropped") {
+    TempDir dir;
+    const std::string path = dir.path + "/settings.json";
+    REQUIRE(core::writeFileAtomic(path, R"({"homeRows":[{"row":"forYou","on":false},{"topic":"Music"},)"
+                                        R"({"row":"forYou","on":true},{"row":"nope"},{"row":"subscriptions"}]})"));
+    const app::Settings loaded = app::loadSettings(path);
+    using K = app::HomeRowKind;
+    const std::vector<app::HomeRow> expected = {built(K::ForYou, false), built(K::History, false),
+                                                topicRow("Music"), built(K::Subscriptions, true)};
+    CHECK(same(loaded.homeRows, expected));
 }

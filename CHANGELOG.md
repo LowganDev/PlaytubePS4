@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.8.0 (2026-12-20)
+
+### Features
+
+- A repeat button in the player: what plays starts again at its end (a playlist from its first video, or the
+  video alone); pressed again, a "1" shows and it plays only once more. Circle on the next video's card stops it.
+  (requested by @jinzaikoza-maker)
+- Play all on a Downloads group, offline. (requested by @jinzaikoza-maker)
+- History on the home, off by default. For you, History and Subscriptions are now in the home topics' list: turn
+  each on or off and place it among your topics; Square grabs a row and Up / Down move it at once.
+  (requested by @Tony7750)
+- A reload button at the top of Home, Subscriptions and Library. (requested by @Tony7750)
+- A line of help for each setting, at the bottom of its page. (requested by @jinzaikoza-maker)
+
+### Improvements
+
+- The Channels tab is now a row at the top of Subscriptions, as on YouTube: your channels, those with the newest
+  videos first, then their latest videos.
+- A tab opened again within 10 minutes shows what it had at once, then loads again after that, also when you come
+  back to the home from a video. (requested by @Tony7750)
+- In the player, the bar now hides after 4 seconds without a press even when the progress bar or a button is
+  selected. The suggestions stay open while you browse them. (requested by @Tony7750)
+- A video's dot goes as soon as you open it. (requested by @jinzaikoza-maker)
+
+### Fixes
+
+- A channel's dot stayed after the channel was opened. It now means new videos since you last opened that
+  channel, and the Subscriptions tab no longer clears it. (reported by @jinzaikoza-maker)
+
 ## 1.7.1 (2026-12-18)
 
 - Finer seeking: Left / Right and the left stick move 2 s a press, L1 / R1 move 10 s, and L2 / R2 now jump between

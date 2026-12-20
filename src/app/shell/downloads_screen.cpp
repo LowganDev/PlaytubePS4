@@ -2,6 +2,7 @@
 // one, △ (or ✕ on one that is not finished) pauses, resumes or deletes it. Videos can be put in named groups: the
 // tab shows the groups' cards first, then the videos in none; a group opens on its videos, and a search lists the
 // downloads of every group whose title or channel holds what was typed.
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -85,6 +86,18 @@ std::string groupSummary(const std::vector<Download>& members) {
 
 class DownloadsScreen;
 
+// a download as the player and the cards take a video (its picture is the screen's to give)
+youtube::Video videoOf(const Download& d) {
+    youtube::Video video;
+    video.id = d.videoId;
+    video.title = d.title;
+    video.channelName = d.channelName;
+    video.channelId = d.channelId;
+    video.durationText = d.durationText;
+    video.durationSeconds = d.durationSeconds;
+    return video;
+}
+
 // A card of the grid: a download, or a group with its downloads (the newest first).
 struct DownloadsItem {
     Download download;
@@ -138,6 +151,11 @@ public:
         if (mode_ == Mode::Tab) {
             searchButton_ = top->add<ui::Button>(ui::tr("downloads.search"), [this] { later([this] { search(); }); });
         }
+        if (mode_ == Mode::Group) {  // shown while the group holds a finished video (refresh)
+            playAll_ = top->add<ui::Button>(ui::tr("playlist.play_all"), [this] { later([this] { playAll(); }); });
+            playAll_->setPrimary(true);
+            playAll_->visible = false;
+        }
         storage_ = top->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
         storage_->color = ui::theme().textSecondary;
         messages_ = column_->add<ui::Box>(ui::Axis::Column);
@@ -149,7 +167,7 @@ public:
         // shown with the focus on the newest download (the tab is one press up)
         later([this] {
             if (!source_->items.empty()) {
-                focusContent(grid_);
+                focusVideos();
             }
         });
         poll();
@@ -199,6 +217,19 @@ public:
             return;
         }
         choices(d);
+    }
+
+    // the group's finished videos in the order the page lists them, played from their files
+    void playAll() {
+        auto videos = std::make_shared<std::vector<youtube::Video>>();
+        for (const DownloadsItem& item : source_->items) {
+            if (item.group.empty() && item.download.state == DownloadState::Done) {
+                videos->push_back(videoOf(item.download));
+            }
+        }
+        if (!videos->empty()) {
+            openQueue(session_, videos, 0);
+        }
     }
 
     // △: play, pause or resume, delete
@@ -474,17 +505,39 @@ private:
             messages_->clearChildren();
         }
         emptyShown_ = empty;
+        if (playAll_ != nullptr) {
+            const auto done = [](const DownloadsItem& item) { return item.download.state == DownloadState::Done; };
+            const bool finished = std::any_of(source_->items.begin(), source_->items.end(), done);
+            playAll_->visible = finished;
+        }
         refreshStorage();
         grid_->visible = !empty;
         grid_->reload();
+        if (playAll_ != nullptr && !playAll_->visible && onPlayAll() && !empty) {
+            focusVideos();  // the button went while it had the focus
+        }
         // the first download arrived while the tab was shown, or the focused card went: the grid. Not while the user
         // is in the tab bar (a download in progress changes the list all the time).
         ui::Application* app = ui::Application::current();
         const bool inBar = app != nullptr && start_ != nullptr && app->focus().focused() == start_;
-        if (!first && !empty && (wasEmpty || !inBar)) {
-            focusContent(grid_);
+        if (!first && !empty && (wasEmpty || !(inBar || onPlayAll()))) {
+            focusVideos();
         }
         markDirty();
+    }
+
+    bool onPlayAll() const {
+        ui::Application* app = ui::Application::current();
+        return playAll_ != nullptr && app != nullptr && app->focus().focused() == playAll_;
+    }
+
+    // the videos take the focus from nothing, the tab's bar, or Play all (the group's first focus)
+    void focusVideos() {
+        if (onPlayAll()) {
+            ui::Application::current()->focus().focus(grid_);
+        } else {
+            focusContent(grid_);
+        }
     }
 
     // closes this screen (a group that holds nothing any more, results all gone), once
@@ -550,6 +603,7 @@ private:
     ui::Box* messages_ = nullptr;
     ui::Label* storage_ = nullptr;
     ui::Button* searchButton_ = nullptr;  // the tab only
+    ui::Button* playAll_ = nullptr;       // a group's page only
     ui::Grid* grid_ = nullptr;
     DownloadsSource* source_ = nullptr;
     unsigned generation_ = 0;
@@ -577,13 +631,7 @@ void DownloadsSource::bind(ui::View& view, int index) {
         return;
     }
     const Download& d = item.download;
-    youtube::Video video;
-    video.id = d.videoId;
-    video.title = d.title;
-    video.channelName = d.channelName;
-    video.channelId = d.channelId;
-    video.durationText = d.durationText;
-    video.durationSeconds = d.durationSeconds;
+    youtube::Video video = videoOf(d);
     video.thumbnail = screen_.thumbnailOf(d);
     card.show(video);
     card.setMeta(downloadStatus(d));

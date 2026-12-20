@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -67,7 +68,7 @@ TEST_CASE("home signed in: recommendations and subscriptions first, then the use
     Shell shell;
     signIn(shell);
     shell.session.settings().customTopics = true;
-    shell.session.settings().homeTopics = {"Cuisine"};
+    shell.session.settings().homeRows = app::defaultHomeRows({"Cuisine"});
     open(shell, app::Tab::Home);
     CHECK(shows(*shell.application, "For you"));
     CHECK(shows(*shell.application, "Subscriptions"));
@@ -79,10 +80,118 @@ TEST_CASE("home signed in: recommendations and subscriptions first, then the use
     CHECK(shows(*shell.application, "Vid\xC3\xA9o 1"));
 }
 
+namespace {
+
+// the wanted row titles on the screen below the tab bar, in order
+std::vector<std::string> titlesOf(Shell& shell, const std::vector<std::string>& wanted) {
+    std::vector<std::string> all;
+    texts(shell.application->root(), all);
+    auto* bar = findView<app::NavBar>(shell.application->root());
+    REQUIRE(bar != nullptr);
+    std::vector<std::string> tabs;
+    texts(*bar, tabs);
+    all.erase(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(tabs.size()));  // the bar comes first
+    std::vector<std::string> found;
+    for (const std::string& text : all) {
+        if (std::find(wanted.begin(), wanted.end(), text) != wanted.end()) {
+            found.push_back(text);
+        }
+    }
+    return found;
+}
+
+int browsesOf(Shell& shell, const std::string& browseId) {
+    int count = 0;
+    for (const auto& request : shell.youtube.requestsTo("/youtubei/v1/browse")) {
+        count += request.body.find("\"browseId\":\"" + browseId + "\"") != std::string::npos ? 1 : 0;
+    }
+    return count;
+}
+
+}  // namespace
+
+TEST_CASE("home: History off by default: no history row, FEhistory not asked") {
+    Shell shell;
+    signIn(shell);
+    shell.session.settings().customTopics = true;
+    shell.session.settings().homeRows = app::defaultHomeRows({"Cuisine"});
+    open(shell, app::Tab::Home);
+    CHECK_FALSE(shows(*shell.application, "History"));
+    CHECK(browsesOf(shell, "FEhistory") == 0);
+}
+
+TEST_CASE("home: History on shows YouTube's history between For you and Subscriptions") {
+    Shell shell;
+    signIn(shell);
+    shell.session.settings().customTopics = true;
+    shell.session.settings().homeRows = app::defaultHomeRows({"Cuisine"});
+    shell.session.settings().homeRows[1].on = true;
+    open(shell, app::Tab::Home);
+    CHECK(titlesOf(shell, {"For you", "History", "Subscriptions", "Cuisine"}) ==
+          std::vector<std::string>{"For you", "History", "Subscriptions", "Cuisine"});
+    CHECK(browsesOf(shell, "FEhistory") == 1);
+}
+
+TEST_CASE("home: signed out, History on shows the console's history first; with nothing watched, no row") {
+    Shell shell;
+    shell.session.settings().customTopics = true;
+    shell.session.settings().homeRows = app::defaultHomeRows({"Cuisine"});
+    shell.session.settings().homeRows[1].on = true;
+    open(shell, app::Tab::Home);
+    CHECK_FALSE(shows(*shell.application, "History"));  // nothing watched yet
+    youtube::Video video;
+    video.id = "jfKfPfyJRdk";
+    video.title = "lofi hip hop radio";
+    video.channelName = "Lofi Girl";
+    shell.session.rememberWatched(video);
+    open(shell, app::Tab::Home);
+    CHECK(titlesOf(shell, {"History", "Cuisine"}) == std::vector<std::string>{"History", "Cuisine"});
+    CHECK(showsSomewhere(*shell.application, "lofi hip hop radio"));
+    CHECK(shell.youtube.requestsTo("/youtubei/v1/browse").empty());
+}
+
+TEST_CASE("home: the rows follow the list's order") {
+    Shell shell;
+    signIn(shell);
+    shell.session.settings().customTopics = true;
+    auto rows = app::defaultHomeRows({"Cuisine"});
+    std::rotate(rows.begin(), rows.begin() + 3, rows.end());  // the topic before For you
+    shell.session.settings().homeRows = rows;
+    open(shell, app::Tab::Home);
+    CHECK(titlesOf(shell, {"For you", "Subscriptions", "Cuisine"}) ==
+          std::vector<std::string>{"Cuisine", "For you", "Subscriptions"});
+}
+
+TEST_CASE("home: Subscriptions off asks no FEsubscriptions") {
+    Shell shell;
+    signIn(shell);
+    shell.session.settings().customTopics = true;
+    shell.session.settings().homeRows = app::defaultHomeRows({"Cuisine"});
+    shell.session.settings().homeRows[2].on = false;
+    open(shell, app::Tab::Home);
+    CHECK(titlesOf(shell, {"For you", "Subscriptions", "Cuisine"}) ==
+          std::vector<std::string>{"For you", "Cuisine"});
+    CHECK(browsesOf(shell, "FEsubscriptions") == 0);
+    CHECK(browsesOf(shell, "FEwhat_to_watch") == 1);
+}
+
+TEST_CASE("home: a list that lacks a built-in row gets it back at its default place") {
+    Shell shell;
+    signIn(shell);
+    shell.session.settings().customTopics = true;
+    shell.session.settings().homeRows = {};
+    const auto rows = app::homeRows(shell.session);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].kind == app::HomeRowKind::ForYou);
+    CHECK(rows[1].kind == app::HomeRowKind::History);
+    CHECK_FALSE(rows[1].on);
+    CHECK(rows[2].kind == app::HomeRowKind::Subscriptions);
+}
+
 TEST_CASE("home: when nothing came, the reason and Retry") {
     Shell shell;
     shell.session.settings().customTopics = true;
-    shell.session.settings().homeTopics = {"Cuisine"};
+    shell.session.settings().homeRows = app::defaultHomeRows({"Cuisine"});
     shell.youtube.failNext("/youtubei/v1/search", 500, 2);  // the topic's row and its Shorts
     open(shell, app::Tab::Home);
     CHECK(shows(*shell.application, "YouTube did not answer. Try again in a moment."));

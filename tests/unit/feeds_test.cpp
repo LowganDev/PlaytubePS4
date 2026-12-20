@@ -18,6 +18,12 @@ void open(Shell& shell, app::Tab tab) {
     shell.frames(10);
 }
 
+// the round channels above the Subscriptions tab's videos
+std::size_t rounds(Shell& shell) {
+    ui::View* row = anyNamed(*shell.application->top(), "channels row");
+    return row != nullptr && row->visible ? row->children().size() : 0;
+}
+
 }  // namespace
 
 TEST_CASE("subscriptions and library signed out: an invitation that signs in and comes back") {
@@ -95,7 +101,7 @@ TEST_CASE("home signed in: a revoked sign-in brings the home back signed out") {
     shell.youtube.failNext("/youtubei/v1/browse", 401);
     shell.youtube.revokeRefreshToken("demo-refresh-token");
     shell.session.settings().customTopics = true;
-    shell.session.settings().homeTopics = {"Cuisine"};
+    shell.session.settings().homeRows = app::defaultHomeRows({"Cuisine"});
     open(shell, app::Tab::Home);
     shell.frames(5);
     CHECK_FALSE(shell.session.account().signedIn());
@@ -127,7 +133,7 @@ TEST_CASE("without an account: a channel is followed on the console and its vide
     CHECK(app::LocalLibrary(shell.dir.path + "/library.json").channels().size() == 1);  // saved at once
 
     open(shell, app::Tab::Subscriptions);
-    CHECK(shows(*shell.application, "Channels followed: 1"));
+    CHECK(rounds(shell) == 1);
     CHECK(showsSomewhere(*shell.application, "christmas lofi"));
     const auto feeds = shell.youtube.requestsTo("/feeds/videos.xml");
     REQUIRE(feeds.size() == 1);
@@ -135,9 +141,8 @@ TEST_CASE("without an account: a channel is followed on the console and its vide
     CHECK(feeds[0].authorization.empty());
     open(shell, app::Tab::Subscriptions);  // back on the tab soon after: nothing is asked again
     CHECK(shell.youtube.requestsTo("/feeds/videos.xml").size() == 1);
-    // the list of channels opens one, where it can be dropped
-    pressAnywhere(shell, "Channels followed: 1");
-    REQUIRE(shell.application->hasModal());
+    // the channel's round opens its page, where it can be dropped
+    REQUIRE(shell.application->focus().focus(anyNamed(*shell.application->top(), "channels row")));
     shell.press(Action::Confirm);
     shell.frames(10);
     pressAnywhere(shell, "Subscribed");
@@ -150,7 +155,7 @@ TEST_CASE("without an account: a channel whose feed fails is left out; when none
     shell.session.followLocally({"UCgone0000000000000000aa", "Gone", ""}, true);
     shell.session.followLocally({"UCSJ4gkVC6NrvII8umztf0Ow", "Lofi Girl", ""}, true);
     open(shell, app::Tab::Subscriptions);
-    CHECK(shows(*shell.application, "Channels followed: 2"));
+    CHECK(rounds(shell) == 2);
     CHECK(showsSomewhere(*shell.application, "christmas lofi"));
     shell.session.followLocally({"UCSJ4gkVC6NrvII8umztf0Ow", "", ""}, false);
     open(shell, app::Tab::Subscriptions);

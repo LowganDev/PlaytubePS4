@@ -396,6 +396,7 @@ private:
                     const std::string tag = tags[static_cast<std::size_t>(index)];
                     session_.settings().language = tag;
                     session_.saveSettings();
+                    session_.dropKeptHome();
                     if (session_.applyLanguage) {
                         session_.applyLanguage(tag);
                     }
@@ -447,7 +448,7 @@ private:
             left_ = true;
             ui::Application::current()->push(makeTopics(*shared));
         });
-        toggleRow(ui::tr("settings.shorts"), [](Settings& settings) -> bool& { return settings.shorts; });
+        toggleRow(ui::tr("settings.shorts"), [](Settings& settings) -> bool& { return settings.shorts; }, true);
     }
 
     // ---- 4. the other choices, at their defaults
@@ -489,12 +490,16 @@ private:
     }
 
     // an on / off row of a setting
-    void toggleRow(const std::string& label, bool& (*field)(Settings&)) {
+    // `changesHome`: the home's rows differ with it, so the pages it kept go
+    void toggleRow(const std::string& label, bool& (*field)(Settings&), bool changesHome = false) {
         auto holder = std::make_shared<ui::ValueRow*>(nullptr);
-        *holder = row(label, onOff(field(session_.settings())), [this, holder, field] {
+        *holder = row(label, onOff(field(session_.settings())), [this, holder, field, changesHome] {
             bool& value = field(session_.settings());
             value = !value;
             session_.saveSettings();
+            if (changesHome) {
+                session_.dropKeptHome();
+            }
             (*holder)->setValue(onOff(value));
         });
     }

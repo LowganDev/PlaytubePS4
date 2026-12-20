@@ -26,7 +26,37 @@ bool knownAccent(const std::string& id) {
     return std::any_of(palette.begin(), palette.end(), [&](const ui::AccentChoice& c) { return id == c.id; });
 }
 
+bool builtIn(const HomeRow& row) { return row.kind != HomeRowKind::Topic; }
+
+bool defaultOn(HomeRowKind kind) { return kind != HomeRowKind::History; }
+
+const char* kindName(HomeRowKind kind) {
+    switch (kind) {
+        case HomeRowKind::ForYou: return "forYou";
+        case HomeRowKind::History: return "history";
+        case HomeRowKind::Subscriptions: return "subscriptions";
+        case HomeRowKind::Topic: break;
+    }
+    return "";
+}
+
 }  // namespace
+
+// A built-in row that the saved rows lack goes back after the built-in row that precedes it in the default order
+// (the front for the first one).
+void restoreBuiltIns(std::vector<HomeRow>& rows) {
+    const HomeRowKind order[] = {HomeRowKind::ForYou, HomeRowKind::History, HomeRowKind::Subscriptions};
+    std::size_t after = 0;  // where the previous built-in row of the default order ended up, plus one
+    for (const HomeRowKind kind : order) {
+        const auto found = std::find_if(rows.begin(), rows.end(), [kind](const HomeRow& r) { return r.kind == kind; });
+        if (found != rows.end()) {
+            after = static_cast<std::size_t>(found - rows.begin()) + 1;
+            continue;
+        }
+        rows.insert(rows.begin() + static_cast<std::ptrdiff_t>(after), HomeRow{kind, "", defaultOn(kind)});
+        ++after;
+    }
+}
 
 Settings loadSettings(const std::string& path) {
     Settings settings;
@@ -73,8 +103,29 @@ Settings loadSettings(const std::string& path) {
             }
         }
     }
-    if (core::json::array(root, "homeTopics") != nullptr) {
+    if (yyjson_val* rows = core::json::array(root, "homeRows")) {
         settings.customTopics = true;
+        std::size_t at = 0;
+        std::size_t most = 0;
+        yyjson_val* entry = nullptr;
+        yyjson_arr_foreach(rows, at, most, entry) {
+            const std::string name = core::json::string(entry, "row");
+            if (name.empty()) {
+                addTopic(settings, core::json::string(entry, "topic"));
+                continue;
+            }
+            for (const HomeRowKind kind : {HomeRowKind::ForYou, HomeRowKind::History, HomeRowKind::Subscriptions}) {
+                const bool seen = std::any_of(settings.homeRows.begin(), settings.homeRows.end(),
+                                              [kind](const HomeRow& r) { return r.kind == kind; });
+                if (name == kindName(kind) && !seen) {  // a repeated or unknown one is dropped
+                    settings.homeRows.push_back(HomeRow{kind, "", core::json::boolean(entry, "on", defaultOn(kind))});
+                }
+            }
+        }
+        restoreBuiltIns(settings.homeRows);
+    } else if (core::json::array(root, "homeTopics") != nullptr) {  // before 1.8
+        settings.customTopics = true;
+        settings.homeRows = defaultHomeRows({});
         for (const std::string& topic : core::json::strings(root, "homeTopics")) {
             addTopic(settings, topic);
         }
@@ -142,8 +193,20 @@ bool saveSettings(const std::string& path, const Settings& settings) {
     }
     writer.end();
     if (settings.customTopics) {
-        writer.key("homeTopics").array();
-        for (const std::string& topic : settings.homeTopics) {
+        writer.key("homeRows").array();
+        for (const HomeRow& row : settings.homeRows) {
+            writer.object();
+            if (builtIn(row)) {
+                writer.key("row").value(kindName(row.kind));
+                writer.key("on").value(row.on);
+            } else {
+                writer.key("topic").value(row.topic);
+            }
+            writer.end();
+        }
+        writer.end();
+        writer.key("homeTopics").array();  // what a Playtube before 1.8 reads
+        for (const std::string& topic : topicsOf(settings.homeRows)) {
             writer.value(topic);
         }
         writer.end();
@@ -204,16 +267,36 @@ std::string cleanInvidious(std::string address) {
     return scheme + address.substr(scheme.size());  // the requests join "/api/v1/…" to it
 }
 
-bool topicsFull(const Settings& settings) { return settings.homeTopics.size() >= kMaxTopics; }
+std::vector<HomeRow> defaultHomeRows(const std::vector<std::string>& topics) {
+    std::vector<HomeRow> rows = {{HomeRowKind::ForYou, "", true},
+                                 {HomeRowKind::History, "", false},
+                                 {HomeRowKind::Subscriptions, "", true}};
+    for (const std::string& topic : topics) {
+        rows.push_back(HomeRow{HomeRowKind::Topic, topic, true});
+    }
+    return rows;
+}
+
+std::vector<std::string> topicsOf(const std::vector<HomeRow>& rows) {
+    std::vector<std::string> topics;
+    for (const HomeRow& row : rows) {
+        if (!builtIn(row)) {
+            topics.push_back(row.topic);
+        }
+    }
+    return topics;
+}
+
+bool topicsFull(const Settings& settings) { return topicsOf(settings.homeRows).size() >= kMaxTopics; }
 
 bool addTopic(Settings& settings, std::string topic) {
     topic = std::string(core::utf8Prefix(core::trimmed(topic), kMaxTopicBytes));
-    auto& topics = settings.homeTopics;
+    const auto topics = topicsOf(settings.homeRows);
     if (topic.empty() || topics.size() >= kMaxTopics ||
         std::find(topics.begin(), topics.end(), topic) != topics.end()) {
         return false;
     }
-    topics.push_back(std::move(topic));
+    settings.homeRows.push_back(HomeRow{HomeRowKind::Topic, std::move(topic), true});
     settings.customTopics = true;
     return true;
 }

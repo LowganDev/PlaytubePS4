@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "app/changelog.hpp"
 #include "core/result.hpp"
 #include "core/task.hpp"
 #include "net/http.hpp"
@@ -20,7 +21,7 @@ struct Release {
     std::string packageUrl;  // https only
     long long size = 0;
     std::string sha256;      // 64 lower-case hex digits, as GitHub publishes it
-    std::vector<std::string> notes;  // what is new in it: its text's entries (parseNotes)
+    std::vector<Note> notes;  // what is new in it: its text's entries and headings (parseNotes)
 };
 
 // GitHub's latest release: its tag, its notes and its .pkg asset (with an https address, a size and a sha256 digest), else

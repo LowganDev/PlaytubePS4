@@ -24,6 +24,7 @@
 #include "core/utf.hpp"
 #include "core/version.hpp"
 #include "ui/draw.hpp"
+#include "ui/hints.hpp"
 #include "ui/icon_button.hpp"
 #include "ui/i18n.hpp"
 #include "ui/scroll.hpp"
@@ -65,6 +66,16 @@ std::string preloadName(int minutes) {
 std::string categoryName(const std::string& id) { return ui::tr("settings.sponsor." + id); }
 
 const int kHeights[] = {360, 480, 720, 1080};
+
+// A setting row's help line: what the row does, shown at the bottom of the page while it has the focus.
+ui::ValueRow* withHelp(ui::ValueRow* row, const std::string& name) {
+    row->setHelp(ui::tr("settings.help." + name));
+    return row;
+}
+
+// the help line's place: above the hints bar (kHintsReach), room for two lines of the body size
+constexpr float kHelpBottom = ui::kHintsReach + 8;
+float helpHeight() { return ui::theme().fontBody * 3; }
 
 // The banner at the top of the settings while a newer Playtube is published: accent fill, the version, what to do,
 // and the download's state on the right; ✕ does what the update row does.
@@ -204,6 +215,7 @@ public:
     // `page`: the tab (the categories' cards), or one category's rows, pushed over it
     SettingsScreen(AppSession& session, SettingsPage page) : ShellScreen(session), page_(page) {
         pages().push_back(this);
+        vertical = ui::CrossAlign::End;  // the help line at the bottom; the scroll fills what is left
         auto* scroll = add<ui::VScroll>();
         scroll->policy = ui::VScroll::Policy::Nearest;
         auto content = std::make_unique<ui::Box>(ui::Axis::Column);
@@ -240,6 +252,7 @@ public:
             if (column.children().size() > title) {
                 remembered = column.children()[title].get();  // the first setting, not the title
             }
+            addHelp(*scroll, column);
         }
         refreshUpdate();
         scroll->setContent(std::move(content));
@@ -280,6 +293,35 @@ private:
         return ui::tr("shell.tab.settings");
     }
 
+    // The line under the rows: what the focused setting does, outside the scroll (which ends above it) and above the
+    // hints bar.
+    void addHelp(ui::VScroll& scroll, ui::Box& column) {
+        scroll.margin.bottom = kHelpBottom + helpHeight() + ui::theme().spacingM;
+        scroll.nearestBottomMargin = ui::theme().spacingL;  // the scroll already ends above the hints
+        auto* area = add<ui::Box>(ui::Axis::Column);
+        area->width = ui::SizeSpec::fixed(1100);
+        area->height = ui::SizeSpec::fixed(helpHeight());
+        area->margin = {0, 0, kHelpBottom, pagePadding().left};
+        help_ = area->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
+        help_->name = "setting help";
+        help_->color = ui::theme().textSecondary;
+        help_->width = ui::SizeSpec::fill();
+        help_->maxLines = 2;
+        for (const auto& child : column.children()) {
+            if (auto* row = dynamic_cast<ui::ValueRow*>(child.get())) {
+                row->onFocus = [this](const ui::ValueRow& focused) { showHelp(focused); };
+            }
+        }
+        if (auto* first = dynamic_cast<ui::ValueRow*>(remembered)) {
+            showHelp(*first);  // before the focus comes
+        }
+    }
+
+    void showHelp(const ui::ValueRow& row) {
+        help_->setText(row.help());
+        help_->markDirty();
+    }
+
     // the tab: the bar, the update banner while a newer Playtube is published, the six cards in two rows of three
     void buildCards(ui::Box& column) {
         column.add<NavBar>(session_, Tab::Settings);
@@ -316,9 +358,11 @@ private:
     }
 
     void buildDisplay(ui::Box& column) {
-        accent_ = column.add<ui::ValueRow>(ui::tr("settings.accent"), accentName(session_.settings().accent),
-                                            [this] { chooseAccent(); });
-        language_ = column.add<ui::ValueRow>(ui::tr("settings.language"), "", [this] { chooseLanguage(); });
+        accent_ = withHelp(column.add<ui::ValueRow>(ui::tr("settings.accent"), accentName(session_.settings().accent),
+                                                     [this] { chooseAccent(); }),
+                           "accent");
+        language_ = withHelp(column.add<ui::ValueRow>(ui::tr("settings.language"), "", [this] { chooseLanguage(); }),
+                             "language");
         size_ = column.add<ui::ValueRow>(ui::tr("settings.interface_size"), sizeName(session_.settings().largeInterface),
                                           [this] {
             Settings& settings = session_.settings();
@@ -327,6 +371,7 @@ private:
             setLargeCards(settings.largeInterface);  // the screens opened from now on
             size_->setValue(sizeName(settings.largeInterface));
         });
+        withHelp(size_, "interface_size");
         logo_ = column.add<ui::ValueRow>(ui::tr("settings.logo"), logoName(session_.settings().logo), [this] {
             Settings& settings = session_.settings();
             settings.logo = settings.logo == "youtube" ? "playtube" : "youtube";
@@ -334,53 +379,66 @@ private:
             logo_->setValue(logoName(settings.logo));
             session_.applyLogo();
         });
+        withHelp(logo_, "logo");
         refreshLanguage();
     }
 
     void buildPlayback(ui::Box& column) {
-        quality_ = column.add<ui::ValueRow>(ui::tr("settings.quality"), heightName(session_.settings().maxHeight),
-                                             [this] { chooseQuality(); });
+        quality_ = withHelp(column.add<ui::ValueRow>(ui::tr("settings.quality"),
+                                                     heightName(session_.settings().maxHeight),
+                                                     [this] { chooseQuality(); }),
+                            "quality");
         autoplay_ = column.add<ui::ValueRow>(ui::tr("settings.autoplay"), onOff(session_.settings().autoplay),
                                               [this] {
             session_.settings().autoplay = !session_.settings().autoplay;
             session_.saveSettings();
             autoplay_->setValue(onOff(session_.settings().autoplay));
         });
-        preload_ = column.add<ui::ValueRow>(ui::tr("settings.preload"), preloadName(session_.settings().preloadMinutes),
-                                             [this] { choosePreload(); });
-        subtitleSize_ = column.add<ui::ValueRow>(ui::tr("settings.subtitle_size"),
-                                                  subtitleSizeName(session_.settings().subtitleSize),
-                                                  [this] { chooseSubtitleSize(); });
+        withHelp(autoplay_, "autoplay");
+        preload_ = withHelp(column.add<ui::ValueRow>(ui::tr("settings.preload"),
+                                                      preloadName(session_.settings().preloadMinutes),
+                                                      [this] { choosePreload(); }),
+                            "preload");
+        subtitleSize_ = withHelp(column.add<ui::ValueRow>(ui::tr("settings.subtitle_size"),
+                                                           subtitleSizeName(session_.settings().subtitleSize),
+                                                           [this] { chooseSubtitleSize(); }),
+                                 "subtitle_size");
         subtitleBackground_ = column.add<ui::ValueRow>(ui::tr("settings.subtitle_background"),
                                                         onOff(session_.settings().subtitleBackground), [this] {
             session_.settings().subtitleBackground = !session_.settings().subtitleBackground;
             session_.saveSettings();
             subtitleBackground_->setValue(onOff(session_.settings().subtitleBackground));
         });
-        invidious_ = column.add<ui::ValueRow>(ui::tr("settings.invidious"), invidiousName(),
-                                               [this] { editInvidious(); });
+        withHelp(subtitleBackground_, "subtitle_background");
+        invidious_ = withHelp(column.add<ui::ValueRow>(ui::tr("settings.invidious"), invidiousName(),
+                                                        [this] { editInvidious(); }),
+                              "invidious");
     }
 
     void buildHomeVideos(ui::Box& column) {
         AppSession* shared = &session_;
-        column.add<ui::ValueRow>(ui::tr("settings.topics"), "", [shared] {
+        withHelp(column.add<ui::ValueRow>(ui::tr("settings.topics"), "", [shared] {
             ui::Application::current()->push(makeTopics(*shared));
-        });
+        }), "topics");
         shorts_ = column.add<ui::ValueRow>(ui::tr("settings.shorts"), onOff(session_.settings().shorts), [this] {
             session_.settings().shorts = !session_.settings().shorts;
             session_.saveSettings();
+            session_.dropKeptHome();  // the home's rows come back with or without the Shorts
             shorts_->setValue(onOff(session_.settings().shorts));
         });
+        withHelp(shorts_, "shorts");
         dearrow_ = column.add<ui::ValueRow>(ui::tr("settings.dearrow"), onOff(session_.settings().dearrow), [this] {
             session_.settings().dearrow = !session_.settings().dearrow;
             session_.saveSettings();
             dearrow_->setValue(onOff(session_.settings().dearrow));
         });
+        withHelp(dearrow_, "dearrow");
         dislikes_ = column.add<ui::ValueRow>(ui::tr("settings.dislikes"), onOff(session_.settings().dislikes), [this] {
             session_.settings().dislikes = !session_.settings().dislikes;
             session_.saveSettings();
             dislikes_->setValue(onOff(session_.settings().dislikes));
         });
+        withHelp(dislikes_, "dislikes");
     }
 
     void buildSponsorBlock(ui::Box& column) {
@@ -390,21 +448,24 @@ private:
             session_.saveSettings();
             sponsor_->setValue(onOff(session_.settings().sponsorBlock));
         });
-        column.add<ui::ValueRow>(ui::tr("settings.sponsor.categories"), "", [shared] {
+        withHelp(sponsor_, "sponsorblock");
+        withHelp(column.add<ui::ValueRow>(ui::tr("settings.sponsor.categories"), "", [shared] {
             ui::Application::current()->push(makeSponsorCategories(*shared));
-        });
+        }), "sponsor_categories");
     }
 
     void buildAccount(ui::Box& column) {
         AppSession* shared = &session_;
         if (session_.account().signedIn()) {
-            column.add<ui::ValueRow>(ui::tr("settings.account.youtube"), core::withoutEmoji(session_.account().name()),
-                                      nullptr);
-            column.add<ui::ValueRow>(ui::tr("settings.signout"), "", [this] { confirmSignOut(); });
+            withHelp(column.add<ui::ValueRow>(ui::tr("settings.account.youtube"),
+                                               core::withoutEmoji(session_.account().name()), nullptr),
+                     "youtube_account");
+            withHelp(column.add<ui::ValueRow>(ui::tr("settings.signout"), "", [this] { confirmSignOut(); }),
+                     "signout");
         } else {
-            column.add<ui::ValueRow>(ui::tr("shell.signin"), "", [shared] {
+            withHelp(column.add<ui::ValueRow>(ui::tr("shell.signin"), "", [shared] {
                 openSignIn(*shared, [shared] { reopenAccount(*shared); });
-            });
+            }), "signin");
         }
         watchHistory_ = column.add<ui::ValueRow>(ui::tr("settings.watch_history"),
                                                   onOff(session_.settings().watchHistory), [this] {
@@ -412,6 +473,7 @@ private:
             session_.saveSettings();
             watchHistory_->setValue(onOff(session_.settings().watchHistory));
         });
+        withHelp(watchHistory_, "watch_history");
         if (!session_.account().signedIn()) {
             // without an account: what is kept on the console
             localHistory_ = column.add<ui::ValueRow>(ui::tr("settings.local_history"),
@@ -420,7 +482,8 @@ private:
                 session_.saveSettings();
                 localHistory_->setValue(onOff(session_.settings().localHistory));
             });
-            column.add<ui::ValueRow>(ui::tr("settings.local_history.clear"), "", [this] {
+            withHelp(localHistory_, "local_history");
+            withHelp(column.add<ui::ValueRow>(ui::tr("settings.local_history.clear"), "", [this] {
                 ui::Application::current()->showModal(ui::makeDialog(
                     ui::tr("settings.local_history.clear"), ui::tr("settings.local_history.confirm"),
                     {{ui::tr("settings.local_history.clear"),
@@ -430,29 +493,31 @@ private:
                           ui::Application::current()->toast(ui::tr("settings.local_history.cleared"));
                       }},
                      {ui::tr("ui.cancel"), [] {}}}));
-            });
+            }), "local_history_clear");
         }
     }
 
     void buildAbout(ui::Box& column) {
         AppSession* shared = &session_;
-        column.add<ui::ValueRow>(ui::tr("settings.version"), core::version(), nullptr);
-        column.add<ui::ValueRow>(ui::tr("settings.whats_new"), "", [shared] {
+        withHelp(column.add<ui::ValueRow>(ui::tr("settings.version"), core::version(), nullptr), "version");
+        withHelp(column.add<ui::ValueRow>(ui::tr("settings.whats_new"), "", [shared] {
             ui::Application::current()->push(makeWhatsNew(*shared));
-        });
-        update_ = column.add<ui::ValueRow>(ui::tr("settings.update"), "", [this] { pressUpdate(); });
+        }), "whats_new");
+        update_ = withHelp(column.add<ui::ValueRow>(ui::tr("settings.update"), "", [this] { pressUpdate(); }),
+                           "update");
         crashReports_ = column.add<ui::ValueRow>(ui::tr("settings.crash_reports"), "", [this] {
             session_.settings().crashReports = !session_.settings().crashReports;
             session_.saveSettings();
             crashReports_->setValue(ui::tr(session_.settings().crashReports ? "settings.on" : "settings.off"));
         });
         crashReports_->setValue(ui::tr(session_.settings().crashReports ? "settings.on" : "settings.off"));
-        column.add<ui::ValueRow>(ui::tr("settings.setup"), "", [shared] {
+        withHelp(crashReports_, "crash_reports");
+        withHelp(column.add<ui::ValueRow>(ui::tr("settings.setup"), "", [shared] {
             ui::Application::current()->replace(makeSetup(*shared));
-        });
-        column.add<ui::ValueRow>(ui::tr("settings.licenses"), "", [shared] {
+        }), "setup");
+        withHelp(column.add<ui::ValueRow>(ui::tr("settings.licenses"), "", [shared] {
             ui::Application::current()->push(makeLicenses(*shared));
-        });
+        }), "licenses");
     }
 
     // ---- software update
@@ -514,8 +579,8 @@ private:
         }
         const std::string megabytes = std::to_string((release.size + 999999) / 1000000);
         std::vector<std::string> notes;  // what is new in it, before the button that downloads it
-        for (const std::string& entry : release.notes) {
-            notes.push_back(kBullet + entry);
+        for (const Note& note : release.notes) {
+            notes.push_back(note.heading ? note.text : kBullet + note.text);
         }
         ui::Application::current()->showModal(ui::makeDialog(
             ui::tr("settings.update.title", {release.version}), ui::tr("settings.update.explain", {megabytes}),
@@ -690,6 +755,7 @@ private:
             {{ui::tr("settings.signout"),
               [shared] {
                   const std::string token = shared->account().forget();
+                  shared->dropKept();
 #ifndef PLAYTUBE_DEV
                   shared->submit([shared, token] { shared->auth().revoke(token); });
 #else
@@ -744,6 +810,7 @@ private:
                                                                    [this, tags](int index) {
             session_.settings().language = tags[static_cast<std::size_t>(index)];
             session_.saveSettings();
+            session_.dropKeptHome();
             refreshLanguage();
         }));
     }
@@ -774,6 +841,7 @@ private:
     ui::ValueRow* subtitleBackground_ = nullptr;
     ui::ValueRow* crashReports_ = nullptr;
     ui::ValueRow* localHistory_ = nullptr;
+    ui::Label* help_ = nullptr;
     SettingsPage page_;
     bool downloadOwner_ = false;  // this page started the download in progress
     UpdateBanner* banner_ = nullptr;
@@ -839,8 +907,9 @@ public:
         buttons->add<ui::Button>(ui::tr("settings.topics.reset"), [this] {
             later([this] {
                 session_.settings().customTopics = false;
-                session_.settings().homeTopics.clear();
+                session_.settings().homeRows.clear();
                 session_.saveSettings();
+                session_.dropKeptHome();
                 refresh();
             });
         });
@@ -849,26 +918,54 @@ public:
     }
 
 private:
-    std::vector<std::string> topics() const { return homeTopics(session_); }
+    // the rows the screen works on: the working copy while one is grabbed, else the home's
+    std::vector<HomeRow> rows() const { return grabbed_ ? work_ : homeRows(session_); }
 
-    // the defaults become the user's list as soon as it changes
-    std::vector<std::string>& editable() {
-        Settings& settings = session_.settings();
-        if (!settings.customTopics) {
-            settings.homeTopics = defaultTopics();
-            settings.customTopics = true;
-        }
-        return settings.homeTopics;
+    bool listed(const HomeRow& row) const {
+        return session_.account().signedIn() ||
+               (row.kind != HomeRowKind::ForYou && row.kind != HomeRowKind::Subscriptions);
     }
 
-    // the list again; the focus on the topic at `focusIndex` when given (a moved topic keeps it)
+    // the defaults become the user's list as soon as it changes
+    std::vector<HomeRow>& editable() {
+        Settings& settings = session_.settings();
+        if (!settings.customTopics) {
+            settings.homeRows = defaultHomeRows(defaultTopics());
+            settings.customTopics = true;
+        }
+        restoreBuiltIns(settings.homeRows);
+        return settings.homeRows;
+    }
+
+    static std::string labelOf(const HomeRow& row) {
+        switch (row.kind) {
+        case HomeRowKind::ForYou:
+            return ui::tr("home.for_you");
+        case HomeRowKind::History:
+            return ui::tr("library.history");
+        case HomeRowKind::Subscriptions:
+            return ui::tr("shell.tab.subscriptions");
+        case HomeRowKind::Topic:
+            break;
+        }
+        return row.topic;
+    }
+
+    // the list again, from the row at `focusIndex` of the full list when given (a moved row keeps the focus)
     void refresh(std::size_t focusIndex = SIZE_MAX) {
         moveFocusOff(list_);
         list_->clearChildren();
-        const auto names = topics();
+        const std::vector<HomeRow> all = rows();
         ui::View* focused = nullptr;
-        for (std::size_t i = 0; i < names.size(); ++i) {
-            auto* row = list_->add<ui::ValueRow>(names[i], "", [this, i] { edit(i); });
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            if (!listed(all[i])) {
+                continue;
+            }
+            const bool builtIn = all[i].kind != HomeRowKind::Topic;
+            const std::string value = !builtIn ? "" : ui::tr(all[i].on ? "settings.on" : "settings.off");
+            auto* row = list_->add<ui::ValueRow>(labelOf(all[i]), value, nullptr);
+            bindRow(*row, i);
+            row->setGrabbed(grabbed_ && i == grabIndex_);
             if (i == focusIndex) {
                 focused = row;
             }
@@ -880,38 +977,142 @@ private:
         focusIfEmpty();
     }
 
-    void edit(std::size_t index) {
-        const auto names = topics();
-        if (index >= names.size()) {
+    // the keys of the row at `index` of the full list. The rows are rebuilt at every change, so the keys of a held
+    // row are bound only on it: nothing else here hides the usual hints
+    void bindRow(ui::ValueRow& row, std::size_t index) {
+        using platform::Action;
+        if (!(grabbed_ && index == grabIndex_)) {
+            row.bind(Action::Confirm, ui::tr("ui.select"), [this, index] {
+                edit(index);
+                return true;
+            });
+            row.bind(Action::Context, ui::tr("settings.topics.move"), [this, index] {
+                grab(index);
+                return true;
+            });
             return;
         }
-        std::vector<std::pair<std::string, std::function<void()>>> buttons;
-        if (index > 0) {
-            buttons.push_back({ui::tr("settings.topics.up"), [this, index] { move(index, index - 1); }});
+        row.bind(Action::Confirm, ui::tr("ui.done"), [this] {
+            drop();
+            return true;
+        });
+        row.bind(Action::Back, ui::tr("ui.cancel"), [this] {
+            putBack();
+            return true;
+        });
+        row.bind(Action::Up, ui::tr("settings.topics.move"), [this] {
+            step(-1);
+            return true;
+        });
+        row.bind(Action::Down, ui::tr("settings.topics.move"), [this] {
+            step(1);
+            return true;
+        });
+        // nothing else leaves the row while it is held
+        for (const Action other : {Action::Left, Action::Right, Action::Options, Action::Context, Action::L1,
+                                   Action::R1, Action::L2, Action::R2, Action::Menu, Action::Touchpad}) {
+            row.bind(other, "", [] { return true; });
         }
-        if (index + 1 < names.size()) {
-            buttons.push_back({ui::tr("settings.topics.down"), [this, index] { move(index, index + 1); }});
-        }
-        buttons.push_back({ui::tr("settings.topics.remove"), [this, index] {
-                               auto& list = editable();
-                               list.erase(list.begin() + static_cast<std::ptrdiff_t>(index));
-                               session_.saveSettings();
-                               refresh();
-                           }});
-        buttons.push_back({ui::tr("ui.cancel"), [] {}});
-        ui::Application::current()->showModal(ui::makeDialog(names[index], "", std::move(buttons)));
     }
 
-    void move(std::size_t from, std::size_t to) {
-        auto& list = editable();
-        std::swap(list[from], list[to]);
-        session_.saveSettings();
-        refresh(to);
+    void edit(std::size_t index) {
+        const std::vector<HomeRow> all = rows();
+        if (index >= all.size()) {
+            return;
+        }
+        const HomeRow row = all[index];
+        std::vector<std::pair<std::string, std::function<void()>>> buttons;
+        buttons.push_back({ui::tr("settings.topics.move"), [this, index] { grab(index); }});
+        if (row.kind == HomeRowKind::Topic) {
+            buttons.push_back({ui::tr("settings.topics.remove"), [this, index] {
+                                   auto& list = editable();
+                                   list.erase(list.begin() + static_cast<std::ptrdiff_t>(index));
+                                   session_.saveSettings();
+                                   session_.dropKeptHome();
+                                   refresh();
+                               }});
+        } else {
+            buttons.push_back({ui::tr(row.on ? "settings.topics.turn_off" : "settings.topics.turn_on"), [this, index] {
+                                   editable()[index].on = !editable()[index].on;
+                                   session_.saveSettings();
+                                   session_.dropKeptHome();
+                                   refresh(index);
+                               }});
+        }
+        buttons.push_back({ui::tr("ui.cancel"), [] {}});
+        ui::Application::current()->showModal(ui::makeDialog(labelOf(row), "", std::move(buttons)));
+    }
+
+    // picks the row up: from now on the changes are made on a copy that ✕ keeps and ○ drops
+    void grab(std::size_t index) {
+        work_ = homeRows(session_);
+        if (index >= work_.size()) {
+            return;
+        }
+        before_ = work_;
+        grabIndex_ = grabFrom_ = index;
+        grabbed_ = true;
+        navigationHint = false;  // the d-pad moves the row: its hint says so
+        refresh(index);
+    }
+
+    // one listed row up (-1) or down (1): the grabbed row goes just before (or after) its listed neighbour, every
+    // other row keeping its order, those not listed (signed out) too
+    void step(int direction) {
+        std::size_t target = grabIndex_;
+        while (true) {
+            if ((direction < 0 && target == 0) || (direction > 0 && target + 1 >= work_.size())) {
+                return;
+            }
+            target = direction < 0 ? target - 1 : target + 1;
+            if (listed(work_[target])) {
+                break;
+            }
+        }
+        // taken out, the neighbour below it moves up one: either way the row goes back in at `target`
+        const HomeRow moving = work_[grabIndex_];
+        work_.erase(work_.begin() + static_cast<std::ptrdiff_t>(grabIndex_));
+        work_.insert(work_.begin() + static_cast<std::ptrdiff_t>(target), moving);
+        grabIndex_ = target;
+        refresh(target);
+    }
+
+    void drop() {
+        const std::size_t index = grabIndex_;
+        const bool changed = !sameRows(work_, before_);
+        grabbed_ = false;
+        navigationHint = true;
+        if (changed) {
+            Settings& settings = session_.settings();
+            settings.homeRows = work_;
+            settings.customTopics = true;
+            session_.saveSettings();
+            session_.dropKeptHome();
+        }
+        refresh(index);
+    }
+
+    void putBack() {
+        grabbed_ = false;
+        navigationHint = true;
+        refresh(grabFrom_);  // the home's rows again: the copy is dropped
+    }
+
+    static bool sameRows(const std::vector<HomeRow>& a, const std::vector<HomeRow>& b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            if (a[i].kind != b[i].kind || a[i].topic != b[i].topic || a[i].on != b[i].on) {
+                return false;
+            }
+        }
+        return true;
     }
 
     void addOne() {
         Settings shown = session_.settings();
-        shown.homeTopics = topics();
+        shown.homeRows = homeRows(session_);
         if (topicsFull(shown)) {
             ui::Application::current()->toast(ui::tr("settings.topics.full"));
             return;
@@ -925,18 +1126,24 @@ private:
             }
             Settings candidate = session_.settings();
             if (!candidate.customTopics) {
-                candidate.homeTopics = defaultTopics();
+                candidate.homeRows = defaultHomeRows(defaultTopics());
             }
             if (addTopic(candidate, *text)) {  // the defaults become the user's list only when one is added
-                session_.settings().homeTopics = candidate.homeTopics;
+                session_.settings().homeRows = candidate.homeRows;
                 session_.settings().customTopics = true;
                 session_.saveSettings();
+                session_.dropKeptHome();
                 refresh();
             }
         });
     }
 
     ui::Box* list_;
+    bool grabbed_ = false;       // a row is picked up (work_ holds the rows as they are being moved)
+    std::size_t grabIndex_ = 0;  // its place in work_
+    std::size_t grabFrom_ = 0;   // where it was picked up
+    std::vector<HomeRow> work_;
+    std::vector<HomeRow> before_;  // work_ when it was picked up
 };
 
 // A paragraph of the licences: focusable so that the list scrolls with the pad.
@@ -951,7 +1158,7 @@ public:
 };
 
 // Nouveautés: each version of the changelog shipped with Playtube, the newest first, and its entries as written
-// (in English); one focusable paragraph per entry (the pad scrolls through them).
+// (in English); one focusable paragraph per entry or category heading (the pad scrolls through them).
 class WhatsNewScreen : public ShellScreen {
 public:
     explicit WhatsNewScreen(AppSession& session) : ShellScreen(session) {
@@ -978,11 +1185,14 @@ public:
             auto* date = heading->add<ui::Label>(version.date, bodyText());
             date->color = ui::theme().textSecondary;
             date->visible = !version.date.empty();
-            for (const std::string& entry : version.entries) {
-                auto* line = content->add<Paragraph>(kBullet + entry);
-                line->style = bodyText();
+            for (const Note& note : version.entries) {
+                auto* line = content->add<Paragraph>(note.heading ? note.text : kBullet + note.text);
+                line->style = note.heading ? bodyStrong() : bodyText();
                 line->width = ui::SizeSpec::fixed(1400);  // lines a reader's eye can follow
-                line->color = ui::theme().text;
+                line->color = note.heading ? ui::theme().textSecondary : ui::theme().text;
+                if (note.heading) {
+                    line->margin.top = ui::theme().spacingS;  // a category stands apart from the entries above
+                }
             }
         }
         scroll->setContent(std::move(content));

@@ -47,17 +47,15 @@ TEST_CASE("news: nothing is new at the first run; a later video is, until the Su
     const unsigned start = news.generation();
     news.noteFeed(kFirst);  // first run: what is there is seen
     CHECK_FALSE(news.subscriptionsHaveNew());
-    CHECK_FALSE(news.channelsHaveNew());
+    CHECK_FALSE(news.channelHasNew("UC2", "Chaîne 2"));
     news.noteFeed(kLater);
     CHECK(news.subscriptionsHaveNew());
-    CHECK(news.channelsHaveNew());
     CHECK(news.channelHasNew("UC2", "Chaîne 2"));
     CHECK_FALSE(news.channelHasNew("UC1", "Lofi Girl"));
     CHECK(news.generation() != start);
     const std::set<std::string> fresh = news.visitSubscriptions();
     CHECK(fresh == std::set<std::string>{"ccccccccccc"});
     CHECK_FALSE(news.subscriptionsHaveNew());
-    CHECK_FALSE(news.channelHasNew("UC2", "Chaîne 2"));
     CHECK(news.visitSubscriptions().empty());
 }
 
@@ -98,14 +96,97 @@ TEST_CASE("news: what was seen is kept across a restart, 500 videos at most; a d
     CHECK_FALSE(damaged.subscriptionsHaveNew());  // read as a first run
 }
 
-TEST_CASE("news: signed in, a channel has news when YouTube marks it") {
+TEST_CASE("news: a video opened counts as seen and as opened, and is saved") {
     Dir dir;
+    std::ofstream(dir.path + "/news.json") << "{\"version\":1,\"seen\":[]}";
+    const std::vector<youtube::Video> feed{video("aaaaaaaaaaa", "UC1", "One"), video("bbbbbbbbbbb", "UC2", "Two")};
+    {
+        app::NewsTracker news(dir.path + "/news.json");
+        news.noteFeed(feed);
+        CHECK(news.subscriptionsHaveNew());
+        const unsigned before = news.generation();
+        news.opened("aaaaaaaaaaa");
+        CHECK(news.generation() != before);
+        CHECK(news.wasOpened("aaaaaaaaaaa"));
+        CHECK_FALSE(news.wasOpened("bbbbbbbbbbb"));
+    }
+    app::NewsTracker again(dir.path + "/news.json");
+    again.noteFeed(feed);
+    CHECK_FALSE(again.wasOpened("aaaaaaaaaaa"));  // not saved
+    CHECK(again.visitSubscriptions() == std::set<std::string>{"bbbbbbbbbbb"});
+}
+
+TEST_CASE("news: a channel's videos are new for it until the channel is opened") {
+    Dir dir;
+    std::ofstream(dir.path + "/news.json") << "{\"version\":1,\"seen\":[],\"channelSeen\":[]}";
     app::NewsTracker news(dir.path + "/news.json");
-    news.noteFeed(kFirst, std::vector<std::string>{});
-    CHECK_FALSE(news.channelsHaveNew());
-    news.noteFeed(kFirst, std::vector<std::string>{"Lofi Girl"});
-    CHECK(news.channelsHaveNew());
-    CHECK(news.channelHasNew("", "Lofi Girl"));
-    CHECK_FALSE(news.channelHasNew("UC2", "Chaîne 2"));
-    CHECK_FALSE(news.subscriptionsHaveNew());  // no video it has not seen
+    news.noteFeed({video("aaaaaaaaaaa", "C1", "One"), video("bbbbbbbbbbb", "C2", "Two")});
+    CHECK(news.channelHasNew("C1", "One"));
+    const unsigned before = news.generation();
+    news.channelOpened("C1", "One");
+    CHECK(news.generation() != before);
+    CHECK_FALSE(news.channelHasNew("C1", "One"));
+    CHECK(news.channelHasNew("C2", "Two"));
+    news.channelOpened("", "Two");
+    CHECK_FALSE(news.channelHasNew("C2", "Two"));
+    app::NewsTracker again(dir.path + "/news.json");  // saved
+    again.noteFeed({video("aaaaaaaaaaa", "C1", "One"), video("bbbbbbbbbbb", "C2", "Two")});
+    CHECK_FALSE(again.channelHasNew("C1", "One"));
+    CHECK_FALSE(again.channelHasNew("C2", "Two"));
+}
+
+TEST_CASE("news: visiting the Subscriptions tab leaves the channels' news as they are") {
+    Dir dir;
+    std::ofstream(dir.path + "/news.json") << "{\"version\":1,\"seen\":[],\"channelSeen\":[]}";
+    app::NewsTracker news(dir.path + "/news.json");
+    news.noteFeed({video("aaaaaaaaaaa", "C1", "One"), video("bbbbbbbbbbb", "C2", "Two")});
+    news.visitSubscriptions();
+    CHECK(news.channelHasNew("C1", "One"));
+}
+
+TEST_CASE("news: a news.json of 1.7 lights no channel at the first feed") {
+    Dir dir;
+    std::ofstream(dir.path + "/news.json") << "{\"version\":1,\"seen\":[\"old\"]}";
+    app::NewsTracker news(dir.path + "/news.json");
+    news.noteFeed({video("aaaaaaaaaaa", "C1", "One")});
+    CHECK_FALSE(news.channelHasNew("C1", "One"));
+    news.noteFeed({video("aaaaaaaaaaa", "C1", "One"), video("ccccccccccc", "C1", "One")});
+    CHECK(news.channelHasNew("C1", "One"));
+}
+
+TEST_CASE("news: a video opened before the first feed keeps a 1.7 profile's channels unlit after a restart") {
+    Dir dir;
+    std::ofstream(dir.path + "/news.json") << "{\"version\":1,\"seen\":[\"old\"]}";
+    {
+        app::NewsTracker news(dir.path + "/news.json");
+        news.opened("xxxxxxxxxxx");
+    }
+    app::NewsTracker again(dir.path + "/news.json");
+    again.noteFeed({video("aaaaaaaaaaa", "C1", "One")});
+    CHECK_FALSE(again.channelHasNew("C1", "One"));
+}
+
+TEST_CASE("news: a channel opened before the first feed keeps a 1.7 profile's channels unlit after a restart") {
+    Dir dir;
+    std::ofstream(dir.path + "/news.json") << "{\"version\":1,\"seen\":[\"old\"]}";
+    {
+        app::NewsTracker news(dir.path + "/news.json");
+        news.channelOpened("C1", "One");  // nothing noted yet
+    }
+    app::NewsTracker again(dir.path + "/news.json");
+    again.noteFeed({video("aaaaaaaaaaa", "C1", "One")});
+    CHECK_FALSE(again.channelHasNew("C1", "One"));
+}
+
+TEST_CASE("news: a video opened before a new profile's first feed leaves that first feed quiet after a restart") {
+    Dir dir;
+    {
+        app::NewsTracker news(dir.path + "/news.json");  // no file yet: a new profile
+        news.opened("xxxxxxxxxxx");
+    }
+    app::NewsTracker again(dir.path + "/news.json");
+    again.noteFeed(kFirst);
+    CHECK_FALSE(again.subscriptionsHaveNew());
+    CHECK_FALSE(again.channelHasNew("UC1", "Lofi Girl"));
+    CHECK_FALSE(again.channelHasNew("UC2", "Chaîne 2"));
 }

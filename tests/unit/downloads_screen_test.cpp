@@ -11,6 +11,7 @@
 #include "app/shell/nav_bar.hpp"
 #include "core/data_dir.hpp"
 #include "app/shell/screens.hpp"
+#include "support/files.hpp"
 #include "support/shell_harness.hpp"
 #include "ui/icon_button.hpp"
 
@@ -478,4 +479,118 @@ TEST_CASE("downloads: while a download goes on, the tab bar keeps the focus it w
         shell.frames(40);
         CHECK(shell.application->focus().focused() == bar->currentTab());
     }
+}
+
+namespace {
+
+// a group "Serie" of three: One and Three finished, Two paused (Three the newest, so the page lists Three, Two, One)
+void seedSerie(Shell& shell, bool finished = true) {
+    const std::string folder = shell.dir.path + "/downloads";
+    std::filesystem::create_directories(folder);
+    const std::string state = finished ? "done" : "paused";
+    std::ofstream(folder + "/downloads.json")
+        << R"({"version":1,"downloads":[)"
+        << R"({"id":"aaaaaaaaaaa","title":"Episode One","channel":"Cine","state":")" << state
+        << R"(","bytes":1048576,"added":1,"group":"Serie"},)"
+        << R"({"id":"bbbbbbbbbbb","title":"Episode Two","channel":"Cine","state":"paused","bytes":1048576,)"
+        << R"("added":2,"group":"Serie"},)"
+        << R"({"id":"ccccccccccc","title":"Episode Three","channel":"Cine","state":")" << state
+        << R"(","bytes":1048576,"added":3,"group":"Serie"}]})";
+    const std::string clip = readFixture("media/clip.mp4");
+    for (const char* id : {"aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"}) {
+        std::filesystem::create_directories(folder + "/" + id);
+        std::ofstream(folder + "/" + id + "/video.mp4", std::ios::binary) << clip;  // plays, whatever its size says
+    }
+    shell.session.setDownloadsFolder(folder);
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Downloads));
+    shell.frames(10);
+}
+
+}  // namespace
+
+TEST_CASE("downloads: a group's Play all plays its finished videos in the group's order, offline") {
+    Shell shell;
+    seedSerie(shell);
+    REQUIRE(focusCard(shell, "Serie") != nullptr);
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    REQUIRE(shows(*shell.application, "Group: Serie"));
+    auto* play = dynamic_cast<ui::Button*>(findPressable(shell.application->root(), "Play all"));
+    REQUIRE(play != nullptr);
+    CHECK(play->visible);
+    const std::size_t asked = shell.youtube.requestsTo("/youtubei/v1/player").size();
+    ui::Screen* page = shell.application->top();
+    REQUIRE(shell.application->focus().focus(play));
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    REQUIRE(shell.application->top() != page);  // a player, over the group's page
+    // the first of the group's order plays; the finished ones follow (cards under the bar), the paused one not
+    REQUIRE(picture(shell));
+    for (int i = 0; i < 3; ++i) {  // the timeline, the row, then the cards of what plays next
+        shell.press(Action::Down);
+        shell.frames(3);
+    }
+    CHECK(shows(*shell.application, "Episode Three"));
+    CHECK(shows(*shell.application, "Episode One"));
+    CHECK_FALSE(shows(*shell.application, "Episode Two"));
+    CHECK(shell.youtube.requestsTo("/youtubei/v1/player").size() == asked);  // offline: nothing asked of YouTube
+}
+
+TEST_CASE("downloads: a group with nothing finished has no Play all, until one finishes") {
+    Shell shell;
+    seedSerie(shell, false);
+    REQUIRE(focusCard(shell, "Serie") != nullptr);
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    REQUIRE(shows(*shell.application, "Group: Serie"));
+    CHECK(findPressable(shell.application->root(), "Play all") == nullptr);
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.session.downloads().resume("aaaaaaaaaaa");  // test mode: it runs to its end
+    shell.frames(40);
+    CHECK(findPressable(shell.application->root(), "Play all") != nullptr);
+}
+
+TEST_CASE("downloads: the Downloads tab itself has no Play all") {
+    Shell shell;
+    seedSerie(shell);
+    CHECK(findPressable(shell.application->root(), "Play all") == nullptr);
+}
+
+TEST_CASE("downloads: Up from the group's first card reaches Play all, and Down returns to the grid") {
+    Shell shell;
+    seedSerie(shell);
+    REQUIRE(focusCard(shell, "Serie") != nullptr);
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    auto* play = dynamic_cast<ui::Button*>(findPressable(shell.application->root(), "Play all"));
+    REQUIRE(play != nullptr);
+    CHECK(dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr);  // the videos first
+    shell.press(Action::Up);
+    shell.frames(3);
+    CHECK(shell.application->focus().focused() == play);
+    shell.press(Action::Down);
+    shell.frames(3);
+    CHECK(dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr);
+}
+
+TEST_CASE("downloads: Play all going away with the focus on it leaves the focus on a visible view") {
+    Shell shell;
+    seedSerie(shell);
+    REQUIRE(focusCard(shell, "Serie") != nullptr);
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    auto* play = dynamic_cast<ui::Button*>(findPressable(shell.application->root(), "Play all"));
+    REQUIRE(play != nullptr);
+    REQUIRE(shell.application->focus().focus(play));
+    shell.session.downloads().remove("aaaaaaaaaaa");  // the finished ones go; the paused one stays
+    shell.session.downloads().remove("ccccccccccc");
+    shell.frames(40);
+    REQUIRE(shows(*shell.application, "Group: Serie"));
+    CHECK_FALSE(play->visible);
+    ui::View* focused = shell.application->focus().focused();
+    REQUIRE(focused != nullptr);
+    CHECK(focused != play);
+    CHECK(focused->visible);
+    CHECK(dynamic_cast<app::VideoCard*>(focused) != nullptr);
 }

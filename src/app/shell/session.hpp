@@ -13,6 +13,7 @@
 #include "app/local_library.hpp"
 #include "app/news.hpp"
 #include "app/progress.hpp"
+#include "app/repeat.hpp"
 #include "app/settings.hpp"
 #include "app/update.hpp"
 #include "core/result.hpp"
@@ -107,6 +108,15 @@ public:
     // across a restart.
     std::vector<youtube::Video>& watchQueue() { return watchQueue_; }
 
+    // The player's repeat button. Here and not in a player: each video of a list is a player of its own, and the
+    // choice goes with the user from one to the next. Off again when the player is left; not kept across a restart.
+    RepeatMode repeat = RepeatMode::Off;
+    bool repeatReplaying = false;  // Once: what plays is on its second time round
+    void stopRepeat() {
+        repeat = RepeatMode::Off;
+        repeatReplaying = false;
+    }
+
     // The ids of the videos played since Playtube started (rememberPlayed): what plays next by itself is not one
     // of them. Not kept across a restart.
     std::vector<std::string>& played() { return played_; }
@@ -158,6 +168,28 @@ public:
     std::optional<ChannelFeed> channelFeed(const std::string& channelId) const;
     void setChannelFeed(const std::string& channelId, std::vector<youtube::FeedVideo> videos, std::int64_t now);
 
+    // The first pages the tabs loaded, for kKeptSeconds: a tab opened again within that time shows them at once,
+    // without asking YouTube (any thread, under a lock). Nothing is asked while nobody looks: no timer. Keys
+    // are "home/...", kSubscriptionsKey, "library/<browseId>". What was kept for an account never shows for
+    // another: a sign-in or a sign-out (noticed here, wherever it was done) drops everything.
+    static constexpr std::int64_t kKeptSeconds = 600;
+    // The subscriptions' first page, kept once for the home's row and the Subscriptions tab: they show the same
+    // videos and note the same feed for the dots. The tab's channels (keptChannels) are ordered by it.
+    static constexpr const char* kSubscriptionsKey = "subscriptions";
+    std::optional<youtube::VideoPage> keptPage(const std::string& key) const;
+    bool isKept(const std::string& key) const;  // keptPage() without the copy
+    // `epoch` (keptEpoch() read before asking YouTube): a page that came back after a drop is not kept.
+    void keepPage(const std::string& key, youtube::VideoPage page, std::optional<unsigned> epoch = {});
+    std::optional<std::vector<youtube::Channel>> keptChannels() const;
+    void keepChannels(std::vector<youtube::Channel> channels, std::optional<unsigned> epoch = {});
+    // The keys starting with `prefix` ("" = all, the channels too; a "channels" prefix also clears the channels list).
+    void dropKept(const std::string& prefix = {});
+    // The home's rows, the subscriptions' page among them (a setting that changes the home, its ↻).
+    void dropKeptHome();
+    // A subscription the user changed, or the Subscriptions tab's ↻: its videos and its channels are asked again.
+    void dropKeptSubscriptions();
+    unsigned keptEpoch() const;
+
     // The header's logo of the settings: the YouTube logo fetched (YouTube's own file, never shipped with Playtube)
     // and drawn, or Playtube's; the text logo stays while it comes or when it cannot.
     std::string youtubeLogoUrl =
@@ -196,6 +228,18 @@ private:
     core::CancelToken localNewsToken_;    // the reading of refreshLocalNews
     mutable std::mutex feedMutex_;
     std::unordered_map<std::string, ChannelFeed> channelFeeds_;
+    struct KeptPage {
+        youtube::VideoPage page;
+        std::int64_t at = 0;
+    };
+    // drops everything when the account changed since the last look (keptMutex_ held)
+    void checkKeptAccount() const;
+    mutable std::mutex keptMutex_;
+    mutable std::unordered_map<std::string, KeptPage> kept_;
+    mutable std::optional<std::vector<youtube::Channel>> keptChannels_;
+    mutable std::int64_t keptChannelsAt_ = 0;
+    mutable std::optional<bool> keptSignedIn_;
+    mutable unsigned keptEpoch_ = 0;
     unsigned logoGeneration_ = 0;
     std::vector<youtube::Video> watchQueue_;
     std::vector<std::string> played_;

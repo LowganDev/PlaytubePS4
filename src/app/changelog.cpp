@@ -18,16 +18,16 @@ std::string_view trim(std::string_view text) {
 }
 
 // `entry` cut to kMaxNoteLength bytes, never inside a character
-void bound(std::string& entry) {
-    if (entry.size() > kMaxNoteLength) {
-        entry = std::string(core::utf8Prefix(entry, kMaxNoteLength));
+void bound(std::string& text) {
+    if (text.size() > kMaxNoteLength) {
+        text = std::string(core::utf8Prefix(text, kMaxNoteLength));
     }
 }
 
 }  // namespace
 
-std::vector<std::string> parseNotes(std::string_view text) {
-    std::vector<std::string> entries;
+std::vector<Note> parseNotes(std::string_view text) {
+    std::vector<Note> entries;
     bool open = false;  // the last entry may take the next line (a wrapped one)
     std::size_t start = 0;
     while (start <= text.size() && entries.size() <= kMaxNoteEntries) {
@@ -42,17 +42,29 @@ std::vector<std::string> parseNotes(std::string_view text) {
             open = false;
             continue;
         }
+        if (line == "###" || line.compare(0, 4, "### ") == 0) {  // a bare "###" is a heading without text
+            const std::string_view title = trim(line.substr(std::min<std::size_t>(4, line.size())));
+            open = false;
+            if (!title.empty()) {
+                entries.push_back({std::string(title), true});
+                bound(entries.back().text);
+            }
+            if (end == text.size()) {
+                break;
+            }
+            continue;
+        }
         const bool bullet = line.size() >= 2 && (line[0] == '-' || line[0] == '*') && line[1] == ' ';
         const std::string_view content = bullet ? trim(line.substr(2)) : line;
         if (!bullet && open && !entries.empty()) {
-            if (entries.back().size() < kMaxNoteLength) {
-                entries.back() += ' ';
-                entries.back() += content;
+            if (entries.back().text.size() < kMaxNoteLength) {
+                entries.back().text += ' ';
+                entries.back().text += content;
             }
         } else {
-            entries.emplace_back(content);
+            entries.push_back({std::string(content), false});
         }
-        bound(entries.back());
+        bound(entries.back().text);
         open = true;
         if (end == text.size()) {
             break;

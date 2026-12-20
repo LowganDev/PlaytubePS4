@@ -43,8 +43,6 @@ struct Votes {
 struct VideoPage {
     std::vector<Video> items;
     std::string continuation;  // empty on the last page
-    // the subscriptions' first page (signed in): the channels YouTube marks as having something new, by name
-    std::vector<std::string> newChannels;
 };
 
 struct Channel {

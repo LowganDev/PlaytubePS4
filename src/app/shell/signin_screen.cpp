@@ -121,6 +121,7 @@ private:
     void signedIn(const youtube::Token& token) {
         status_->setText(ui::tr("signin.done"));
         session_.account().signIn(token, {}, session_.now());
+        session_.dropKept();  // the pages kept were another account's
         PF_LOG_INFO("sign-in: done");
         AppSession* shared = &session_;
         const std::string access = token.accessToken;
@@ -187,6 +188,9 @@ int addSubscriptions(AppSession& session, const std::vector<std::string>& channe
         for (int waited = 0; waited < pauseMs && i + 1 < channels.size() && !cancel.cancelled(); waited += 50) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));  // in slices: the app may be closing
         }
+    }
+    if (added > 0) {
+        session.dropKeptSubscriptions();  // the tabs show the channels added at their next visit
     }
     return added;
 }

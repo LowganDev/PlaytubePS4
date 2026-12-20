@@ -14,6 +14,8 @@ enum class Icon {
     Play,
     Pause,
     Restart,
+    Repeat,      // a loop of two arrows
+    RepeatOnce,  // the same with a 1 in its middle
     Like,
     LikeFilled,
     Dislike,
@@ -58,6 +60,9 @@ public:
     const ImageView& pictureView() const { return picture_; }
     // Center (default) or End: the pill's right edge on the button's (the last icon on the right).
     void setLabelAlign(CrossAlign align);
+    // Drawn fainter while it has no focus (a button that is off: the repeat); focused, it reads as the others.
+    void setDimmed(bool dimmed);
+    bool dimmed() const { return dimmed_; }
     const std::string& label() const { return label_; }
     Icon icon() const { return icon_; }
     const std::string& initial() const { return initial_; }
@@ -87,6 +92,7 @@ private:
     std::string initial_;
     CrossAlign labelAlign_ = CrossAlign::Center;
     bool focused_ = false;
+    bool dimmed_ = false;
     Label pill_;    // the label pill's text (not a child: laid out here, drawn outside the frame)
     Label letter_;  // the initial (not a child either: laid out here, drawn at the centre)
     ImageView picture_;  // the picture over the initial (not a child either)

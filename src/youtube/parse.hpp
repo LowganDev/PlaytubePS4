@@ -27,8 +27,8 @@ core::Result<VideoPage> parseTiles(std::string_view json);
 // round picture), in YouTube's order; a tile without a channel's id ("UC" and 22 letters, digits, - or _) is left out
 core::Result<std::vector<Channel>> parseChannelTiles(std::string_view json);
 // The channels whose videos come first in `feed` (the subscriptions feed: the newest video first) move to the
-// front, in that order; the others keep theirs. A video is its channel's by the channel's name (the feed's tiles
-// carry no id).
+// front, in that order; the others keep theirs. A video is its channel's by the channel's id when both carry one
+// (the public feeds of the channels followed on the console), else by its name (the TV feed's tiles carry no id).
 void orderByNewestVideo(std::vector<Channel>& channels, const std::vector<Video>& feed);
 // WEB next of a comment section's continuation: a page of comments, or of a comment's replies
 core::Result<CommentPage> parseComments(std::string_view json);

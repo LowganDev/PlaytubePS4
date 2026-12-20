@@ -12,6 +12,15 @@ namespace playtube::app {
 // The user's choices, kept in settings.json in the data folder.
 constexpr int kPreloadWhole = -1;
 
+// A row of the home: one of the three built-in ones (shown or not), or a search by topic.
+enum class HomeRowKind { ForYou, History, Subscriptions, Topic };
+
+struct HomeRow {
+    HomeRowKind kind = HomeRowKind::Topic;
+    std::string topic;  // a Topic's search, else empty
+    bool on = true;     // a built-in row shown or not (a Topic is always on)
+};
+
 struct Settings {
     std::string accent = "white";  // id in ui::accentPalette()
     std::string language;                // UI language tag, "" = the console's
@@ -20,7 +29,8 @@ struct Settings {
     bool sponsorBlock = true;
     std::vector<std::string> sponsorCategories = {"sponsor", "selfpromo", "interaction"};
     bool customTopics = false;            // false: the home shows the default topics of the UI language
-    std::vector<std::string> homeTopics;  // searches shown as rows on the home screen, at most 12
+    std::vector<HomeRow> homeRows;        // the user's rows of the home, in order (used when customTopics); at most
+                                          // 12 topics
     std::string invidious;                // https address of an Invidious instance, "" = not used
     bool autoplay = true;                 // "Lecture automatique": the next video after a countdown
     int volume = 100;                     // the player's, 0 to 100
@@ -52,8 +62,16 @@ double subtitleScale(const std::string& size);
 const std::vector<std::string>& sponsorCategoryIds();
 // "https://host[/path]" without trailing slash; "" for anything else.
 std::string cleanInvidious(std::string address);
-// Adds a home topic (trimmed, not twice, at most 12); true when added.
+// For you (on), History (off), Subscriptions (on), then the topics.
+std::vector<HomeRow> defaultHomeRows(const std::vector<std::string>& topics);
+// A built-in row that the rows lack goes back after the built-in row that precedes it in the default order
+// (the front for the first one).
+void restoreBuiltIns(std::vector<HomeRow>& rows);
+// The topics among the rows, in order.
+std::vector<std::string> topicsOf(const std::vector<HomeRow>& rows);
+// True when the rows already hold 12 topics (the built-in rows are not counted).
 bool topicsFull(const Settings& settings);
+// Adds a Topic row at the end (trimmed, not twice, at most 12 topics); true when added.
 bool addTopic(Settings& settings, std::string topic);
 
 // Missing file: defaults. Damaged file: renamed .bad, defaults. Unknown or invalid values: their defaults.

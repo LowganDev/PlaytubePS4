@@ -48,6 +48,17 @@ const std::vector<youtube::Video>& VideoPages::videos() const {
     return source != nullptr ? source->videos() : none;
 }
 
+void VideoPages::update(const std::function<void(youtube::Video&)>& change) {
+    auto* source = static_cast<VideosSource*>(list_.source());
+    if (source == nullptr) {
+        return;
+    }
+    for (youtube::Video& video : source->videos()) {
+        change(video);
+    }
+    list_.reload();
+}
+
 void VideoPages::loadMore() {
     if (loading_ || continuation_.empty() || !more_) {
         return;
@@ -106,6 +117,21 @@ First subscriptionsFeed(AppSession& session) {
             } else if (app != nullptr) {
                 app->mainQueue().post([shared, copy = page.value()] { shared->noteSubscriptionsFeed(copy, true); });
             }
+        }
+        return page;
+    };
+}
+
+First kept(AppSession& session, std::string key, First first) {
+    AppSession* shared = &session;
+    return [shared, key = std::move(key), first = std::move(first)](const core::CancelToken& cancel) {
+        if (auto page = shared->keptPage(key)) {
+            return core::Result<youtube::VideoPage>(std::move(*page));
+        }
+        const unsigned epoch = shared->keptEpoch();
+        auto page = first(cancel);
+        if (page.ok() && !page.value().items.empty()) {  // an empty answer may pass: asked again at the next visit
+            shared->keepPage(key, page.value(), epoch);
         }
         return page;
     };

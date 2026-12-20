@@ -235,6 +235,11 @@ std::string pictureText(const std::string& fit, int size) {
     return name;
 }
 
+// what a list plays (the list's next video, and where the repeat goes): not a live, nor a Short when they are hidden
+bool playsInList(const youtube::Video& video, bool shortsShown) {
+    return !video.live && !video.id.empty() && (shortsShown || !video.isShort);
+}
+
 class PlayerScreen : public ShellScreen, public ui::VideoSource {
 public:
     PlayerScreen(AppSession& session, std::string videoId, Queue queue, std::size_t index, bool shorts)
@@ -244,6 +249,7 @@ public:
           queue_(std::move(queue)),
           shorts_(shorts),
           index_(index) {
+        session.news().opened(videoId_);  // seen: no dot on its card, nor in the Subscriptions tab's
         rememberPlayed(session.played(), videoId_);  // what plays next by itself is not a video already played
         // the speed and the subtitles last chosen stay from one video to the next, and across restarts
         speed_ = session.settings().speedPercent / 100.0;
@@ -251,7 +257,7 @@ public:
         // from a playlist: its next video comes after this one (else the related videos); Shorts loop instead
         for (std::size_t i = index + 1; !shorts_ && queue_ && i < queue_->size(); ++i) {
             const youtube::Video& video = (*queue_)[i];
-            if (!video.live && !video.id.empty() && (session.settings().shorts || !video.isShort)) {
+            if (playsInList(video, session.settings().shorts)) {
                 nextVideo_ = video;
                 queueNext_ = i;
                 break;
@@ -269,7 +275,12 @@ public:
         buildOverlay();
         bindControls();
     }
-    ~PlayerScreen() override { release(); }
+    ~PlayerScreen() override {
+        if (!repeatGoesOn_) {  // the player is left: the repeat does not wait for the next one
+            session_.stopRepeat();
+        }
+        release();
+    }
 
     void onShow() override {
         if (ui::Application* app = ui::Application::current()) {
@@ -278,6 +289,9 @@ public:
         shown_ = true;
         if (!started_ || !engine_) {  // the first time, or back after something hid it (its engine went)
             started_ = true;
+            if (repeatIcon_ != nullptr) {
+                refreshRepeat();  // (a player built before the one it replaces let go of the repeat)
+            }
             showBar();
             start(lastPosition_);
         }
@@ -427,16 +441,20 @@ private:
     }
 
     void setBarShown(bool shown) {
+        if (!shown) {  // the focus on the timeline or an icon goes back to the video first: the bar is still shown,
+                       // so the screen taking the focus does not bring it back
+            if (ui::Application* app = ui::Application::current();
+                app != nullptr && (timelineFocused() || rowFocused())) {
+                app->focus().focus(this);
+            }
+        }
         if (bar_->visible != shown) {
             bar_->visible = shown;
             shade_->visible = shown;
             markDirty();
         }
-        if (!shown) {  // the suggestions go with the bar, the timeline's focus with it
+        if (!shown) {  // the suggestions go with the bar
             closeSuggestions(false);
-            if (ui::Application* app = ui::Application::current(); app != nullptr && timelineFocused()) {
-                app->focus().focus(this);
-            }
         }
     }
 
@@ -511,6 +529,14 @@ private:
             }
             leaveRow();
         });
+        if (!shorts_) {  // a Short keeps its own loop
+            repeatIcon_ = icon(left, ui::Icon::Repeat, ui::tr("player.repeat.off"), [this] {
+                session_.repeat = nextRepeatMode(session_.repeat);
+                session_.repeatReplaying = false;  // a press starts over
+                refreshRepeat();
+            });
+            refreshRepeat();
+        }
         likeIcon_ = icon(left, ui::Icon::Like, ui::tr("player.like"), [this] { rate(true); });
         dislikeIcon_ = icon(left, ui::Icon::Dislike, ui::tr("player.dislike"), [this] { rate(false); });
         chatIcon_ = icon(left, ui::Icon::LiveChat, ui::tr("player.live_chat"), [this] { openLiveChat(); });
@@ -528,11 +554,24 @@ private:
         refreshRow();
     }
 
+    // the repeat button's icon and name follow the mode (off: the icon dimmed)
+    void refreshRepeat() {
+        const RepeatMode mode = session_.repeat;
+        repeatIcon_->setIcon(mode == RepeatMode::Once ? ui::Icon::RepeatOnce : ui::Icon::Repeat);
+        repeatIcon_->setDimmed(mode == RepeatMode::Off);
+        repeatIcon_->setLabel(ui::tr(mode == RepeatMode::Off       ? "player.repeat.off"
+                                     : mode == RepeatMode::Endless ? "player.repeat.endless"
+                                                                   : "player.repeat.once"));
+    }
+
     // which icons apply to this video (the streams, the video page, the account and the queue tell)
     void refreshRow() {
         const bool signedIn = session_.account().signedIn();
         const bool channel = !channelId().empty();
         fromStartIcon_->visible = !streams_.live && resumedFrom_ > 0;
+        if (repeatIcon_ != nullptr) {
+            repeatIcon_->visible = !streams_.live;  // a live does not end
+        }
         likeIcon_->visible = signedIn;
         dislikeIcon_->visible = signedIn;
         chatIcon_->visible = streams_.live && !liveChat_.empty();
@@ -685,6 +724,11 @@ private:
             AppSession* shared = &session_;
             Queue queue = one.queueIndex > 0 ? queue_ : nullptr;
             const std::size_t index = one.queueIndex;
+            if (index > 0) {
+                repeatGoesOn_ = true;  // a video of the list: the repeat goes on with it
+            } else {
+                session_.stopRepeat();  // another video: its player is built before this one goes
+            }
             later([shared, id, queue, index] {
                 if (ui::Application* app = ui::Application::current()) {
                     app->replaceTop(makePlayer(*shared, id, queue, index));
@@ -918,6 +962,7 @@ private:
                     toast(errorText(done.error()));
                     return;
                 }
+                session_.dropKeptSubscriptions();  // the tabs show the change at their next visit
                 if (!state_) {
                     state_ = youtube::VideoState{};
                 }
@@ -1031,7 +1076,10 @@ private:
                 return shared->signedIn<core::Unit>(
                     [&](const std::string& token) { return shared->youtube().addToPlaylist(playlist, id, token); });
             },
-            [title](core::Result<core::Unit> added) {
+            [shared, title](core::Result<core::Unit> added) {
+                if (added.ok()) {
+                    shared->dropKept("library/");  // the Library shows the video at its next visit
+                }
                 toast(added.ok() ? ui::tr("player.saved", {title}) : errorText(added.error()));
             });
     }
@@ -1475,7 +1523,7 @@ private:
     // the addresses stop working at their "expire" time; a minute's margin for the time mpv takes to open them
     bool streamsExpired() const {
         const std::int64_t expiry = youtube::expiresAt(streams_);
-        return expiry > 0 && session_.now() >= expiry - 60;
+        return expiry > 0 && session_.clockNow() >= expiry - 60;  // (clockNow: the tests' clock when they set one)
     }
 
     std::vector<double> chapterStarts() const {
@@ -1546,6 +1594,8 @@ private:
 
     void start(double at) {
         frameShown_ = false;
+        playedSeconds_ = 0;
+        playedFrom_ = -1;
         wakeRestartAtMs_ = 0;  // whatever starts the video again, a restart that waited is no longer due
         const unsigned generation = ++startGeneration_;
         AppSession* shared = &session_;
@@ -1871,6 +1921,9 @@ private:
             markDirty();
         }
         frameShown_ = frameShown_ || freshPicture;
+        if (frameShown_) {
+            countPlayed(state);
+        }
         if (frameShown_ && state.position > 0) {
             lastPosition_ = state.position;
             lastDuration_ = state.duration;
@@ -1898,9 +1951,8 @@ private:
         }
         if (bar_->visible) {
             refreshBar(state);
-            if (t > barUntil_ && !state.paused && !seek_.pending() && !rowFocused() && !suggestionsFocused() &&
-                !timelineFocused()) {
-                setBarShown(false);  // not while the timeline, the row or a suggestion has the focus
+            if (t > barUntil_ && !state.paused && !seek_.pending() && !suggestionsFocused()) {
+                setBarShown(false);  // not while paused, seeking or reading the suggestions
             }
         }
         if (!bar_->visible) {  // no preview without its bar
@@ -1913,6 +1965,14 @@ private:
             skipSegment(state);
             updateNext(state);
         }
+    }
+
+    void countPlayed(const player::Engine::State& state) {
+        const double step = state.position - playedFrom_;
+        if (playedFrom_ >= 0 && !state.paused && step > 0 && step < kMaxPlayedStep) {
+            playedSeconds_ += step;
+        }
+        playedFrom_ = state.position;
     }
 
     void skipSegment(const player::Engine::State& state) {
@@ -1937,10 +1997,45 @@ private:
 
     bool nextShown() const { return next_->visible; }
 
-    // what plays after this video: the queue's first (the user asked for it), else "À suivre" when autoplay is on
+    // Where the repeat goes at this video's end: the list's next video that the list plays (the first after the
+    // last), or this video when it is alone. `mode` and `replaying` change as repeatNext says; nothing to play
+    // in the list turns the repeat off.
+    std::optional<std::size_t> repeatTarget(RepeatMode& mode, bool& replaying) const {
+        if (!queue_ || queue_->size() < 2) {
+            return repeatNext(mode, replaying, 0, 1);
+        }
+        const std::size_t size = queue_->size();
+        std::size_t at = index_;
+        for (std::size_t step = 0; step < size; ++step) {
+            const auto next = repeatNext(mode, replaying, at, size);
+            if (!next || playsInList((*queue_)[*next], session_.settings().shorts)) {
+                return next;
+            }
+            at = *next;
+        }
+        mode = RepeatMode::Off;
+        replaying = false;
+        return std::nullopt;
+    }
+
+    // whether the repeat's `target` is another video of the list; else this one plays again in place (a lone video, or
+    // the only one of its list that plays), its streams kept
+    bool startsAnother(std::size_t target) const { return queue_ && queue_->size() > 1 && target != index_; }
+
+    // what plays after this video: while a repeat is on, the list's next; else the queue's first (the user asked
+    // for it), else "À suivre" when autoplay is on
     std::optional<youtube::Video> upcoming() const {
         if (shorts_ || streams_.live) {
             return std::nullopt;
+        }
+        if (session_.repeat != RepeatMode::Off) {
+            RepeatMode mode = session_.repeat;
+            bool replaying = session_.repeatReplaying;
+            if (const auto target = repeatTarget(mode, replaying)) {
+                // the list goes on (round to its first), a lone video starts again: no suggestion, no queue
+                return startsAnother(*target) ? std::optional<youtube::Video>((*queue_)[*target]) : std::nullopt;
+            }
+            // Once ran its course with this video: what plays next is as usual (as ended() does)
         }
         if (!session_.watchQueue().empty()) {
             return session_.watchQueue().front();
@@ -1954,6 +2049,10 @@ private:
     void updateNext(const player::Engine::State& state) {
         const auto upcomingVideo = upcoming();
         const bool queued = !session_.watchQueue().empty();
+        if (!upcomingVideo && next_->visible) {  // the repeat was switched on: nothing is announced any more
+            next_->visible = false;
+            markDirty();
+        }
         if (!upcomingVideo || nextCancelled_ || (!queued && state.duration < kMinDurationForNext)) {
             return;
         }
@@ -1981,6 +2080,12 @@ private:
     void cancelNext() {
         nextCancelled_ = true;
         next_->visible = false;
+        if (session_.repeat != RepeatMode::Off) {  // the card announced the repeat's next: no going on, as asked
+            session_.stopRepeat();
+            if (repeatIcon_ != nullptr) {
+                refreshRepeat();
+            }
+        }
         markDirty();
     }
 
@@ -1999,6 +2104,28 @@ private:
     void ended() {
         lastPosition_ = lastDuration_;  // watched: its bar full, and it starts from the beginning next time
         recordProgress(true);
+        // a repeat comes before the queue and the autoplay, which wait until it is off
+        if (!shorts_ && !streams_.live && session_.repeat != RepeatMode::Off) {
+            if (!playedForReal()) {  // it would only go round and round (and ask YouTube, on a list)
+                PF_LOG_WARN("player: %s ended without playing: no repeat", videoId_.c_str());
+                session_.stopRepeat();
+            } else if (const auto target = repeatTarget(session_.repeat, session_.repeatReplaying)) {
+                if (startsAnother(*target)) {
+                    repeatGoesOn_ = true;  // the next video of the list is a player of its own, the repeat goes on
+                    AppSession* shared = &session_;
+                    later([shared, queue = queue_, i = *target] {
+                        if (ui::Application* app = ui::Application::current()) {
+                            app->replaceTop(makePlayer(*shared, (*queue)[i].id, queue, i));
+                        }
+                    });
+                } else {
+                    later([this] { playAgain(); });
+                }
+                refreshRepeat();
+                return;
+            }
+            refreshRepeat();  // (Once ran its course: off)
+        }
         // the queue first: what the user asked for
         if (!nextCancelled_ && !streams_.live && !session_.watchQueue().empty()) {
             const youtube::Video queued = session_.watchQueue().front();
@@ -2045,6 +2172,26 @@ private:
         });
     }
 
+    // whether the video that ended really played: a few seconds of it (not an end reported on a failure, nor a
+    // SponsorBlock segment that covers it all, nor a pause then a seek to the end)
+    bool playedForReal() const { return playedSeconds_ >= kRepeatMinPlaySeconds; }
+
+    // a lone video from its start, with the streams it has: nothing is asked again
+    void playAgain() {
+        engine_.reset();
+        lastPosition_ = 0;
+        frameShown_ = false;
+        playedSeconds_ = 0;
+        playedFrom_ = -1;
+        skipped_.assign(segments_.size(), false);  // SponsorBlock skips its segments again
+        if (streamsExpired()) {  // an endless repeat outlives the addresses
+            PF_LOG_INFO("player: %s: the streams expired, asked again for the repeat", videoId_.c_str());
+            restart();
+            return;
+        }
+        onStreams(core::Result<youtube::Streams>(streams_), 0);
+    }
+
     // at the last position the video had (an engine that failed reports none any more)
     void restart() { start(lastPosition_); }
 
@@ -2072,6 +2219,10 @@ private:
     }
 
     void showError(const core::Error& error) {
+        session_.stopRepeat();  // it would play the same failure again
+        if (repeatIcon_ != nullptr) {
+            refreshRepeat();
+        }
         ui::Application* app = ui::Application::current();
         if (app == nullptr || errorShown_) {
             return;
@@ -2144,6 +2295,8 @@ private:
     ui::Box* row_ = nullptr;
     ui::IconButton* pauseIcon_ = nullptr;
     ui::IconButton* fromStartIcon_ = nullptr;
+    ui::IconButton* repeatIcon_ = nullptr;  // not on a Short
+    bool repeatGoesOn_ = false;  // leaving for the list's next video: the repeat stays
     ui::IconButton* likeIcon_ = nullptr;
     ui::IconButton* dislikeIcon_ = nullptr;
     ui::IconButton* chatIcon_ = nullptr;
@@ -2208,6 +2361,12 @@ private:
     bool userSubscribed_ = false;  // the same for the subscription
     bool extrasLoaded_ = false;
     bool frameShown_ = false;
+    // the seconds of the video played since its start: the small steps of its position while it plays (a seek or a
+    // skip is no playing); time paused or the frame loop's speed do not count
+    double playedSeconds_ = 0;
+    double playedFrom_ = -1;  // the position at the last frame (-1: none yet)
+    static constexpr double kRepeatMinPlaySeconds = 1.5;
+    static constexpr double kMaxPlayedStep = 1;  // a step this long or more between two frames is a seek
     bool preload_ = false;       // this video is read ahead into the disk (Pre-load, and a file of its own)
     bool preloadWhole_ = false;  // and to its end: how much is on the console is said
     bool loadedTold_ = false;    // "the whole video is loaded" was said

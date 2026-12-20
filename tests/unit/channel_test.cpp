@@ -36,7 +36,7 @@ TEST_CASE("channel: a card without its channel asks the video page for it") {
     Shell shell;
     signIn(shell);
     shell.session.settings().customTopics = true;
-    shell.session.settings().homeTopics.clear();
+    shell.session.settings().homeRows.clear();
     shell.application->replace(app::makeTab(shell.session, app::Tab::Home));
     shell.frames(5);
     auto* card = findView<app::VideoCard>(shell.application->root());  // a TV tile: no channel id

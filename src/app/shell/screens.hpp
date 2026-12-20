@@ -20,9 +20,8 @@ std::unique_ptr<ui::Screen> makeHome(AppSession& session);
 // Recherche: the field, recent searches, results with more pages; a pasted link plays the video.
 std::unique_ptr<ui::Screen> makeSearch(AppSession& session);
 
-// Abonnements: the subscriptions feed (signed in).
+// Abonnements: a row of the subscribed channels (signed out, those followed on the console), then their videos.
 std::unique_ptr<ui::Screen> makeSubscriptions(AppSession& session);
-std::unique_ptr<ui::Screen> makeChannels(AppSession& session);
 // Bibliothèque: history and "watch later" (signed in).
 std::unique_ptr<ui::Screen> makeLibrary(AppSession& session);
 // Téléchargements: the videos kept on the console, with how far each got.
@@ -36,11 +35,14 @@ void addSignInInvitation(ShellScreen& screen, ui::Box& column, const std::string
 
 // The default home topics in the UI language.
 std::vector<std::string> defaultTopics();
-// The topics shown on the home screen (the user's, else the defaults).
+// The rows of the home (the user's, else the defaults).
+std::vector<HomeRow> homeRows(const AppSession& session);
+// The topics among them.
 std::vector<std::string> homeTopics(const AppSession& session);
 
 // A channel's page (pushed).
-void openChannel(AppSession& session, const std::string& channelId);
+// channelName: what the opener knows of it (the dot of a channel followed by name), else the page tells it
+void openChannel(AppSession& session, const std::string& channelId, const std::string& channelName = {});
 // The channel of a video (□ on a card); asks YouTube for it when the card does not carry it.
 void openChannelOf(ShellScreen& screen, const youtube::Video& video);
 

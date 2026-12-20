@@ -58,7 +58,35 @@ protected:
         firsts_.push_back(std::move(first));
     }
 
+    // A row whose first page is kept under `key`; onShow() loads again once such a page is no longer fresh.
+    void addKeptRow(const std::string& title, const std::string& key, First first, Fetch more) {
+        addRow(title, kept(session_, key, std::move(first)), std::move(more));
+        rowsData_.back().key = key;
+    }
+
+    // The History row: the account's when signed in; else what was watched on the console (none when empty).
+    void addHistoryRow(const std::string& key) {
+        if (session_.account().signedIn()) {
+            addKeptRow(ui::tr("library.history"), key, signedInFeed(session_, "FEhistory"),
+                       signedInFeedMore(session_));
+            return;
+        }
+        if (session_.library().watched().empty()) {
+            return;
+        }
+        youtube::VideoPage page;
+        for (const LocalWatch& watch : session_.library().watched()) {
+            page.items.push_back(watch.video);
+        }
+        addRow(ui::tr("library.history"),
+               [page](const core::CancelToken&) { return core::Result<youtube::VideoPage>(page); },
+               [](const std::string&, const core::CancelToken&) {
+                   return core::Result<youtube::VideoPage>(youtube::VideoPage{});
+               });
+    }
+
     void load() {
+        loadedAt_ = session_.clockNow();
         ++generation_;
         moveFocusOff(rows_);
         clearMessages(*this, *messages_);
@@ -74,14 +102,45 @@ protected:
     ui::Box* messages_;
     Tab tab_;
 
+    // back from a video or a screen over it: what the tab loaded is shown again, unless it is old
+    // The content's age counts, not the screen's: a page kept for 10 minutes is no longer fresh, whenever this
+    // screen was built from it.
+    void onShow() override {
+        ShellScreen::onShow();
+        if (stale()) {
+            load();
+        }
+    }
+
 private:
+    static constexpr std::int64_t kNotLoaded = -1;
     struct Row {
         ui::View* section = nullptr;
         std::unique_ptr<VideoPages> pages;
+        std::string key;  // where its first page is kept (none: not kept)
+        bool shown = false;  // its page came
         bool done = false;
         bool failed = false;
         core::Error error;
     };
+
+    // a row shown from a kept page that is no longer fresh; with none kept, the load itself 10 minutes ago
+    bool stale() const {
+        if (loadedAt_ == kNotLoaded) {
+            return false;
+        }
+        bool anyKept = false;
+        for (const Row& row : rowsData_) {
+            if (row.shown && !row.key.empty()) {
+                anyKept = true;
+                if (!session_.isKept(row.key)) {
+                    return true;
+                }
+            }
+        }
+        const std::int64_t age = session_.clockNow() - loadedAt_;
+        return !anyKept && (age >= AppSession::kKeptSeconds || age < 0);
+    }
 
     void fetchRow(std::size_t index) {
         auto first = firsts_[index];
@@ -113,6 +172,7 @@ private:
         } else if (row.pages->hideShorts && (dropShorts(page.value()), page.value().items.empty())) {
             // only Shorts: the row stays hidden
         } else if (!page.value().items.empty()) {
+            row.shown = true;
             row.pages->show(std::move(page.value()));
             row.section->visible = true;
             ui::revealChildren(*row.section, 0);
@@ -158,6 +218,7 @@ private:
     std::vector<Row> rowsData_;
     std::vector<First> firsts_;
     unsigned generation_ = 0;
+    std::int64_t loadedAt_ = kNotLoaded;  // when load() last ran (seconds)
 };
 
 class HomeScreen : public RowsScreen {
@@ -166,51 +227,73 @@ public:
 
 private:
     void addRows() override {
-        AppSession* session = &session_;
-        if (session_.account().signedIn()) {
-            addRow(ui::tr("home.for_you"), signedInFeed(session_, "FEwhat_to_watch"), signedInFeedMore(session_));
-            addRow(ui::tr("shell.tab.subscriptions"), subscriptionsFeed(session_),
-                   signedInFeedMore(session_));
-        }
-        const std::vector<std::string> topics = homeTopics(session_);
-        for (std::size_t i = 0; i < topics.size(); ++i) {
-            const std::string topic = topics[i];
-            // videos only: a search for a topic also answers channels and playlists
-            const auto videos = [](core::Result<youtube::VideoPage> page) {
-                if (page.ok()) {
-                    keepVideos(page.value().items);
+        const bool signedIn = session_.account().signedIn();
+        bool firstTopic = true;
+        for (const HomeRow& row : homeRows(session_)) {
+            switch (row.kind) {
+            case HomeRowKind::ForYou:
+                if (signedIn && row.on) {
+                    addKeptRow(ui::tr("home.for_you"), "home/forYou", signedInFeed(session_, "FEwhat_to_watch"),
+                               signedInFeedMore(session_));
                 }
-                return page;
-            };
-            First first = [session, topic, videos](const core::CancelToken& cancel) {
-                return videos(session->youtube().search(topic, cancel));
-            };
-            addRow(topic, std::move(first),
+                break;
+            case HomeRowKind::History:
+                if (row.on) {
+                    addHistoryRow("home/history");
+                }
+                break;
+            case HomeRowKind::Subscriptions:
+                if (signedIn && row.on) {
+                    addKeptRow(ui::tr("shell.tab.subscriptions"), AppSession::kSubscriptionsKey,
+                               subscriptionsFeed(session_), signedInFeedMore(session_));
+                }
+                break;
+            case HomeRowKind::Topic:
+                addTopicRows(row.topic, firstTopic);
+                firstTopic = false;
+                break;
+            }
+        }
+    }
+
+    // A topic's search row, then (for the first topic) its Shorts.
+    void addTopicRows(const std::string& topic, bool isFirst) {
+        AppSession* session = &session_;
+        // videos only: a search for a topic also answers channels and playlists
+        const auto videos = [](core::Result<youtube::VideoPage> page) {
+            if (page.ok()) {
+                keepVideos(page.value().items);
+            }
+            return page;
+        };
+        First first = [session, topic, videos](const core::CancelToken& cancel) {
+            return videos(session->youtube().search(topic, cancel));
+        };
+        addKeptRow(topic, "home/topic/" + topic, std::move(first),
                    [session, videos](const std::string& token, const core::CancelToken& cancel) {
                        return videos(session->youtube().searchMore(token, cancel));
                    });
-            if (i == 0 && session_.settings().shorts) {  // Shorts of the first topic, after its row
-                youtube::SearchFilters shorts;
-                shorts.type = youtube::SearchFilters::Type::Short;
-                const std::string params = youtube::searchParams(shorts);
-                // only the Shorts: a search for a creator's name also answers their channel
-                const auto onlyShorts = [](core::Result<youtube::VideoPage> page) {
-                    if (page.ok()) {
-                        auto& items = page.value().items;
-                        items.erase(std::remove_if(items.begin(), items.end(),
-                                                   [](const youtube::Video& video) { return !video.isShort; }),
-                                    items.end());
-                    }
-                    return page;
-                };
-                First firstShorts = [session, topic, params, onlyShorts](const core::CancelToken& cancel) {
-                    return onlyShorts(session->youtube().search(topic, cancel, params));
-                };
-                addRow(ui::tr("video.short"), std::move(firstShorts),
+        if (isFirst && session_.settings().shorts) {  // Shorts of the first topic, after its row
+            youtube::SearchFilters shorts;
+            shorts.type = youtube::SearchFilters::Type::Short;
+            const std::string params = youtube::searchParams(shorts);
+            // only the Shorts: a search for a creator's name also answers their channel
+            const auto onlyShorts = [](core::Result<youtube::VideoPage> page) {
+                if (page.ok()) {
+                    auto& items = page.value().items;
+                    items.erase(std::remove_if(items.begin(), items.end(),
+                                               [](const youtube::Video& video) { return !video.isShort; }),
+                                items.end());
+                }
+                return page;
+            };
+            First firstShorts = [session, topic, params, onlyShorts](const core::CancelToken& cancel) {
+                return onlyShorts(session->youtube().search(topic, cancel, params));
+            };
+            addKeptRow(ui::tr("video.short"), "home/shorts/" + topic, std::move(firstShorts),
                        [session, onlyShorts](const std::string& token, const core::CancelToken& cancel) {
                            return onlyShorts(session->youtube().searchMore(token, cancel));
                        });
-            }
         }
     }
 };
@@ -228,19 +311,14 @@ public:
 
 private:
     void addRows() override {
-        if (!session_.account().signedIn()) {  // what was watched on the console, without an account
-            youtube::VideoPage page;
-            for (const LocalWatch& watch : session_.library().watched()) {
-                page.items.push_back(watch.video);
-            }
-            addRow(ui::tr("library.history"), [page](const core::CancelToken&) { return core::Result<youtube::VideoPage>(page); },
-                   [](const std::string&, const core::CancelToken&) { return core::Result<youtube::VideoPage>(youtube::VideoPage{}); });
+        addHistoryRow("library/FEhistory");
+        if (!session_.account().signedIn()) {  // the rest is the account's
             return;
         }
-        addRow(ui::tr("library.history"), signedInFeed(session_, "FEhistory"), signedInFeedMore(session_));
-        addRow(ui::tr("library.watch_later"), signedInFeed(session_, "VLWL"), signedInFeedMore(session_));
-        addRow(ui::tr("library.playlists"), signedInFeed(session_, "FEplaylist_aggregation"),
-               signedInFeedMore(session_));
+        addKeptRow(ui::tr("library.watch_later"), "library/VLWL", signedInFeed(session_, "VLWL"),
+                   signedInFeedMore(session_));
+        addKeptRow(ui::tr("library.playlists"), "library/FEplaylist_aggregation",
+                   signedInFeed(session_, "FEplaylist_aggregation"), signedInFeedMore(session_));
     }
 };
 
@@ -260,9 +338,17 @@ std::vector<std::string> defaultTopics() {
             ui::tr("home.topic.sport"), ui::tr("home.topic.science")};
 }
 
-std::vector<std::string> homeTopics(const AppSession& session) {
-    return session.settings().customTopics ? session.settings().homeTopics : defaultTopics();
+std::vector<HomeRow> homeRows(const AppSession& session) {
+    if (!session.settings().customTopics) {
+        return defaultHomeRows(defaultTopics());
+    }
+    // a list in memory may lack a built-in row (no topics at all, say): it comes back at its default place
+    std::vector<HomeRow> rows = session.settings().homeRows;
+    restoreBuiltIns(rows);
+    return rows;
 }
+
+std::vector<std::string> homeTopics(const AppSession& session) { return topicsOf(homeRows(session)); }
 
 std::unique_ptr<ui::Screen> makeHome(AppSession& session) { return std::make_unique<HomeScreen>(session); }
 

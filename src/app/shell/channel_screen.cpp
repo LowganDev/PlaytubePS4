@@ -23,8 +23,9 @@ constexpr float kAvatar = 160;
 
 class ChannelScreen : public ShellScreen {
 public:
-    ChannelScreen(AppSession& session, std::string channelId)
-        : ShellScreen(session), channelId_(std::move(channelId)) {
+    ChannelScreen(AppSession& session, std::string channelId, std::string channelName)
+        : ShellScreen(session), channelId_(std::move(channelId)), channelName_(std::move(channelName)) {
+        session_.news().channelOpened(channelId_, channelName_);  // its videos are seen for the channel
         column_ = add<ui::Box>(ui::Axis::Column);
         column_->width = ui::SizeSpec::fill();
         column_->height = ui::SizeSpec::fill();
@@ -111,6 +112,7 @@ private:
         const youtube::Channel& channel = page.value().channel;
         avatar_->setUrl(channel.avatar);
         channelName_ = channel.name;
+        session_.news().channelOpened(channelId_, channelName_);  // the name the card did not give
         channelAvatar_ = channel.avatar;
         name_->setText(core::withoutEmoji(channel.name));
         // "@handle" reads left to right whatever follows: a left-to-right mark keeps its "@" in front of it when
@@ -244,6 +246,7 @@ private:
                     }
                     return;
                 }
+                session_.dropKeptSubscriptions();  // the tabs show the change at their next visit
                 subscribed_ = wanted;
                 showSubscription();
             });
@@ -273,9 +276,9 @@ private:
 
 }  // namespace
 
-void openChannel(AppSession& session, const std::string& channelId) {
+void openChannel(AppSession& session, const std::string& channelId, const std::string& channelName) {
     if (ui::Application* app = ui::Application::current(); app != nullptr && !channelId.empty()) {
-        app->push(std::make_unique<ChannelScreen>(session, channelId));
+        app->push(std::make_unique<ChannelScreen>(session, channelId, channelName));
     }
 }
 

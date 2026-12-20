@@ -58,18 +58,24 @@ TEST_CASE("settings: SponsorBlock categories switch on and off, in their order")
     CHECK(shell.session.settings().sponsorCategories == std::vector<std::string>{"selfpromo", "interaction", "intro"});
 }
 
-TEST_CASE("settings: home topics moved, removed, added, reset") {
+TEST_CASE("settings: home topics moved, removed, added, reset (signed out)") {
     Shell shell;
     openSettings(shell, "Home and videos");
     pressAnywhere(shell, "Home topics");
     CHECK(shows(*shell.application, "Music"));
     pressAnywhere(shell, "Music");
     REQUIRE(shell.application->hasModal());
-    pressAnywhere(shell, "Move down");
+    pressInDialog(shell, "Move");
+    shell.press(Action::Down);
+    shell.press(Action::Confirm);
     CHECK(shell.session.settings().customTopics);
-    REQUIRE(shell.session.settings().homeTopics.size() == 5);
-    CHECK(shell.session.settings().homeTopics[0] == "Video games");
-    CHECK(shell.session.settings().homeTopics[1] == "Music");
+    {
+        const auto topics = app::topicsOf(shell.session.settings().homeRows);
+        REQUIRE(topics.size() == 5);
+        CHECK(topics[0] == "Video games");
+        CHECK(topics[1] == "Music");
+        CHECK(shell.session.settings().homeRows.size() == 8);  // the three built-in rows stay in their places
+    }
     {
         std::vector<std::string> labels;
         texts(*shell.application->focus().focused(), labels);
@@ -78,10 +84,10 @@ TEST_CASE("settings: home topics moved, removed, added, reset") {
     }
     pressAnywhere(shell, "Science");
     pressAnywhere(shell, "Remove");
-    CHECK(shell.session.settings().homeTopics.size() == 4);
+    CHECK(app::topicsOf(shell.session.settings().homeRows).size() == 4);
     pressAnywhere(shell, "Add a topic");
     typeInEditor(shell, "Cooking");
-    CHECK(shell.session.settings().homeTopics.back() == "Cooking");
+    CHECK(app::topicsOf(shell.session.settings().homeRows).back() == "Cooking");
     CHECK(shows(*shell.application, "Cooking"));
     pressAnywhere(shell, "Restore the default topics");
     CHECK_FALSE(shell.session.settings().customTopics);
@@ -146,5 +152,5 @@ TEST_CASE("settings: adding a topic already there changes nothing, not even the 
     pressAnywhere(shell, "Add a topic");
     typeInEditor(shell, "Music");
     CHECK_FALSE(shell.session.settings().customTopics);
-    CHECK(shell.session.settings().homeTopics.empty());
+    CHECK(shell.session.settings().homeRows.empty());
 }

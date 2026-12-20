@@ -7,6 +7,9 @@
 
 namespace playtube::ui {
 
+// How far above the bottom of the screen the bar's glyphs and labels reach at most: what sits above the bar ends here.
+constexpr float kHintsReach = 80;
+
 // One entry of the hints bar: its controller glyphs (Up, Down, Left, Right together: the d-pad) and its label.
 struct HintItem {
     std::vector<platform::Action> glyphs;
