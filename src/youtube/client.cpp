@@ -1,9 +1,11 @@
 #include "youtube/client.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <utility>
 
 #include "core/json.hpp"
@@ -103,6 +105,7 @@ void Client::setLocale(std::string hl, std::string gl) {
     std::lock_guard<std::mutex> lock(mutex_);
     hl_ = std::move(hl);
     gl_ = std::move(gl);
+    kept_.clear();  // titles in the language before
 }
 
 std::pair<std::string, std::string> Client::locale() const {
@@ -195,7 +198,8 @@ std::string Client::visitorData(const core::CancelToken& cancel) const {
 }
 
 // The first kilobyte of a stream answers: the stream will play (YouTube refuses some with 403).
-bool Client::reachable(const std::string& url, const std::string& userAgent, const core::CancelToken& cancel) const {
+bool Client::reachable(const std::string& url, const std::string& userAgent, const core::CancelToken& cancel,
+                       bool& refused) const {
     // A stream that needs a PO token answers its first bytes and refuses a range further on (mpv opens it with
     // "Range: bytes=0-"): one byte at 80 % of its length (the address carries it as `clen`) tells.
     long long length = 0;
@@ -217,6 +221,7 @@ bool Client::reachable(const std::string& url, const std::string& userAgent, con
                      response.ok() ? ("HTTP " + std::to_string(response.value().status)).c_str()
                                    : response.error().message.c_str());
     }
+    refused = response.ok() && (response.value().status == 403 || response.value().status == 410);
     return ok;
 }
 
@@ -309,8 +314,11 @@ core::Result<VideoPage> Client::playlist(const std::string& playlistId, const st
 std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHeight, const core::CancelToken& cancel,
                                            std::optional<std::string>& reason,
                                            std::optional<core::Error>& failure, bool& setback,
-                                           bool& blocked, bool& ageGate) const {
+                                           bool& blocked, bool& ageGate,
+                                           std::vector<const ClientProfile*>& filesRefused,
+                                           bool& probeFailed) const {
     setback = false;
+    probeFailed = false;
     // Clients the bot check refused a moment ago are left alone; when all are, the first is asked alone (its
     // answer tells whether the block lifted)
     std::vector<const ClientProfile*> profiles;
@@ -322,9 +330,10 @@ std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHe
     if (profiles.empty()) {
         profiles.push_back(&kVision);
     }
+    filesRefused.clear();
     std::string botWords;  // the bot check's words in this call: another client refused in them is refused by it
     for (const ClientProfile* profile : profiles) {
-        const auto reply =
+        auto reply =
             parsed<PlayerReply>(post(*profile, "player", {{"videoId", videoId}}, {}, cancel), parsePlayer);
         if (cancel.cancelled()) {
             return std::nullopt;
@@ -345,6 +354,7 @@ std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHe
                                  (!botWords.empty() && reply.value().reason == botWords);
                 if (bot) {
                     botWords = reply.value().reason;
+                    botWords_ = botWords;
                     restUntil_[profile] = now() + kClientRest;
                     blocked = true;
                 } else {
@@ -363,18 +373,29 @@ std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHe
         }
         auto chosen = profile->muxedOnly && !reply.value().live ? muxedStreams(reply.value())
                                                                  : chooseStreams(reply.value(), maxHeight);
+        bool filesFellBack = false;
+        bool refused = false;  // the last file probed answered a refusal (not a network failure)
         if (chosen && !chosen->video.empty() &&
-            (!reachable(chosen->video, profile->userAgent, cancel) ||
-             (!chosen->audio.empty() && !reachable(chosen->audio, profile->userAgent, cancel)))) {
+            (!reachable(chosen->video, profile->userAgent, cancel, refused) ||
+             (!chosen->audio.empty() && !reachable(chosen->audio, profile->userAgent, cancel, refused)))) {
             const bool wasMuxed = chosen->audio.empty();
+            filesFellBack = true;
             chosen.reset();
             setback = true;
+            probeFailed = probeFailed || !refused;
             if (!wasMuxed) {
                 PF_LOG_INFO("youtube: %s streams refused, trying its 360p", profile->name);
                 chosen = muxedStreams(reply.value());
-                if (chosen && !reachable(chosen->video, profile->userAgent, cancel)) {
+                if (chosen && !reachable(chosen->video, profile->userAgent, cancel, refused)) {
                     chosen.reset();
+                    probeFailed = probeFailed || !refused;
                 }
+            }
+            if (!chosen) {
+                if (refused) {
+                    filesRefused.push_back(profile);
+                }
+                continue;
             }
         }
         {
@@ -384,10 +405,74 @@ std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHe
         if (chosen) {
             chosen->userAgent = profile->userAgent;
             chosen->client = profile->name;
+            if (!profile->muxedOnly && !filesFellBack) {
+                keepReply(videoId, *profile, std::move(reply.value()), *chosen);
+            }
             return chosen;
         }
+        PF_LOG_INFO("youtube: %s gave nothing to play", profile->name);
     }
     return std::nullopt;
+}
+
+// Whether the addresses still work long enough to start a video with them.
+static bool lasting(const Streams& streams) {
+    const std::int64_t expiry = expiresAt(streams);
+    const auto margin = std::chrono::duration_cast<std::chrono::seconds>(Client::kKeptReplyMargin).count();
+    return expiry > 0 && static_cast<std::int64_t>(std::time(nullptr)) < expiry - margin;
+}
+
+void Client::keepReply(const std::string& videoId, const ClientProfile& profile, PlayerReply reply,
+                       const Streams& chosen) const {
+    if (chosen.live || chosen.video.empty() || chosen.audio.empty() || !lasting(chosen)) {
+        return;  // a live moves on, a 360p alone may be a setback, and some addresses do not say when they end
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    dropKept(videoId);
+    if (kept_.size() >= kKeptReplies) {
+        kept_.erase(kept_.begin());
+    }
+    kept_.push_back({videoId, &profile, std::move(reply), now()});
+}
+
+void Client::forgetStreams(const std::string& videoId) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    dropKept(videoId);
+}
+
+void Client::dropKept(const std::string& videoId) const {
+    kept_.erase(std::remove_if(kept_.begin(), kept_.end(), [&](const KeptReply& k) { return k.videoId == videoId; }),
+                kept_.end());
+}
+
+std::optional<Streams> Client::keptStreams(const std::string& videoId, int maxHeight,
+                                           const core::CancelToken& cancel) const {
+    std::optional<KeptReply> kept;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto found = std::find_if(kept_.begin(), kept_.end(),
+                                        [&](const KeptReply& k) { return k.videoId == videoId; });
+        if (found != kept_.end() && now() - found->at < kKeptReply) {
+            kept = *found;
+        }
+    }
+    if (!kept) {
+        return std::nullopt;
+    }
+    auto chosen = chooseStreams(kept->reply, maxHeight);
+    if (!chosen || chosen->audio.empty() || !lasting(*chosen)) {
+        return std::nullopt;
+    }
+    // probed as new ones are: the console's address may have changed since (they only answer to the one that asked)
+    bool refused = false;
+    if (!reachable(chosen->video, kept->profile->userAgent, cancel, refused) ||
+        !reachable(chosen->audio, kept->profile->userAgent, cancel, refused)) {
+        forgetStreams(videoId);
+        return std::nullopt;
+    }
+    chosen->userAgent = kept->profile->userAgent;
+    chosen->client = kept->profile->name;
+    return chosen;
 }
 
 bool Client::resting(const ClientProfile* profile) const {
@@ -398,6 +483,13 @@ bool Client::resting(const ClientProfile* profile) const {
 
 core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight, const std::string& invidious,
                                       const core::CancelToken& cancel) const {
+    if (auto kept = keptStreams(videoId, maxHeight, cancel)) {
+        PF_LOG_INFO("youtube: %s: the addresses asked before are used again", videoId.c_str());
+        return std::move(*kept);
+    }
+    if (cancel.cancelled()) {
+        return cancelled();
+    }
     bool keptVisitor = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -408,7 +500,18 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
     bool setback = false;
     bool blocked = false;  // a client was refused by the bot check
     bool ageGate = false;  // the video is age-restricted
-    auto chosen = fromClients(videoId, maxHeight, cancel, reason, failure, setback, blocked, ageGate);
+    bool blockedBefore = false;  // the bot check refused a client a moment ago
+    for (const ClientProfile* profile : {&kVision, &kVr, &kIos, &kAndroid}) {
+        blockedBefore = blockedBefore || resting(profile);
+    }
+    std::vector<const ClientProfile*> filesRefused;  // clients that gave addresses, whose files were refused
+    bool probeFailed = false;
+    auto chosen = fromClients(videoId, maxHeight, cancel, reason, failure, setback, blocked, ageGate, filesRefused,
+                              probeFailed);
+    if (!chosen && !reason && blockedBefore && !filesRefused.empty()) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        reason = botWords_;  // refused without words of its own: the block's
+    }
     // YouTube stops honouring a visitor id after some hours: the clients' HD files are refused and some clients
     // refused ("not a robot"); only a muxed 360p may still come. A new id brings the quality back.
     const bool fellBack = chosen && setback && !chosen->live && chosen->audio.empty() && chosen->height < maxHeight;
@@ -429,7 +532,8 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
         }
         std::optional<std::string> againReason;
         std::optional<core::Error> againFailure;
-        auto again = fromClients(videoId, maxHeight, cancel, againReason, againFailure, setback, blocked, ageGate);
+        auto again = fromClients(videoId, maxHeight, cancel, againReason, againFailure, setback, blocked, ageGate,
+                                 filesRefused, probeFailed);
         if (again && (!chosen || again->height > chosen->height || !again->audio.empty())) {
             chosen = std::move(again);
         } else {
@@ -440,6 +544,25 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
             reason = againReason;
             failure = againFailure;
         }
+    }
+    // Nothing plays during a block: the clients whose files are refused rest like those refused in words. Only now:
+    // a new visitor id may have brought them back.
+    if (!chosen && !ageGate && !cancel.cancelled() && (blocked || blockedBefore) && !filesRefused.empty()) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const ClientProfile* profile : filesRefused) {
+            restUntil_[profile] = now() + kClientRest;
+        }
+        blocked = true;
+        if (!reason) {
+            reason = botWords_;
+        }
+    }
+    // Nothing to play and nothing said during a block: the block is the likely cause. The clients that gave nothing do
+    // not rest: they may well play the next video.
+    if (!chosen && !ageGate && (blocked || blockedBefore) && !reason && !failure && !probeFailed) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        blocked = true;
+        reason = botWords_;
     }
     if (chosen) {
         return std::move(*chosen);

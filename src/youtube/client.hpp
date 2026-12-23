@@ -136,8 +136,15 @@ public:
 
     using Clock = std::function<std::chrono::steady_clock::time_point()>;
     void setClock(Clock clock) { clock_ = std::move(clock); }  // tests
+    // The addresses `streams` gave are kept while they work (another quality, the download of the video that plays,
+    // the video opened again): each player request less is one less for the bot check to count. A file refused or
+    // an error while playing: forget them, the next `streams` asks for new ones.
+    void forgetStreams(const std::string& videoId) const;
     static constexpr std::chrono::minutes kClientRest{10};
     static constexpr std::chrono::minutes kVisitorRest{30};
+    static constexpr std::chrono::hours kKeptReply{3};          // at most, whatever the addresses say
+    static constexpr std::chrono::minutes kKeptReplyMargin{30};  // not in the last minutes before they end
+    static constexpr std::size_t kKeptReplies = 20;
 
 private:
     using Fields = std::vector<std::pair<const char*, std::string>>;
@@ -150,11 +157,20 @@ private:
     std::string visitorData(const core::CancelToken& cancel) const;
     std::pair<std::string, std::string> locale() const;  // hl, gl
     // `setback`: a client before the chosen one failed (refused, its files refused, no answer); `blocked` is set
-    // when the bot check refused one
+    // when the bot check refused one; `filesRefused`: the clients that gave addresses whose files answer 403;
+    // `probeFailed`: a file could not be probed (the network, not a refusal)
     std::optional<Streams> fromClients(const std::string& videoId, int maxHeight, const core::CancelToken& cancel,
                                        std::optional<std::string>& reason, std::optional<core::Error>& failure,
-                                       bool& setback, bool& blocked, bool& ageGate) const;
-    bool reachable(const std::string& url, const std::string& userAgent, const core::CancelToken& cancel) const;
+                                       bool& setback, bool& blocked, bool& ageGate,
+                                       std::vector<const ClientProfile*>& filesRefused, bool& probeFailed) const;
+    // `refused`: the file answered 403 or 410 (false when the network failed)
+    std::optional<Streams> keptStreams(const std::string& videoId, int maxHeight,
+                                       const core::CancelToken& cancel) const;
+    void dropKept(const std::string& videoId) const;  // with mutex_ held
+    void keepReply(const std::string& videoId, const ClientProfile& profile, PlayerReply reply,
+                   const Streams& chosen) const;
+    bool reachable(const std::string& url, const std::string& userAgent, const core::CancelToken& cancel,
+                   bool& refused) const;
 
     const net::HttpClient& http_;
     Endpoints endpoints_;
@@ -167,6 +183,14 @@ private:
     bool resting(const ClientProfile* profile) const;
     Clock clock_;
     mutable std::map<const ClientProfile*, Time> restUntil_;  // clients the bot check refused (under mutex_)
+    mutable std::string botWords_;                            // the bot check's last words (under mutex_)
+    struct KeptReply {
+        std::string videoId;
+        const ClientProfile* profile = nullptr;
+        PlayerReply reply;
+        Time at{};
+    };
+    mutable std::vector<KeptReply> kept_;  // the newest last (under mutex_)
     mutable Time visitorRestUntil_{};                         // no new visitor id before (under mutex_)
 };
 

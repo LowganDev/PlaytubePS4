@@ -12,10 +12,11 @@
 
 namespace playtube::player {
 
-// Reads bytes `first` to `last` of the file at `url` into `out` (blocking, from one of mpv's threads); false when
-// it could not: refused, no network, cancelled.
-using RangeReader = std::function<bool(const std::string& url, std::int64_t first, std::int64_t last, std::string& out,
-                                       const core::CancelToken& cancel)>;
+// Reads bytes `first` to `last` of the file at `url` into `out` (blocking, from one of mpv's threads). Refused:
+// the server will not give it (asking again is no use); Failed: the network, or cancelled.
+enum class RangeRead { Done, Failed, Refused };
+using RangeReader = std::function<RangeRead(const std::string& url, std::int64_t first, std::int64_t last,
+                                            std::string& out, const core::CancelToken& cancel)>;
 
 // A decoded picture: rgb0 bytes (R, G, B, unused), top-down rows of 4 × width bytes, at the video's display size.
 struct VideoFrame {
@@ -48,6 +49,8 @@ struct EngineOptions {
     // request to its end: YouTube sends such a request at about twice the speed the video plays, and bounded
     // ranges as fast as the connection goes (a 22 minute video in half a minute instead of twelve).
     RangeReader readRange;
+    // how long a range the network loses is asked again before the read fails (the separate sound: until it comes)
+    double rangeRetrySeconds = 20;
 };
 
 // Options every player gets before anything else: no configuration files, scripts or key bindings of mpv, and a
@@ -97,6 +100,8 @@ public:
         int tracks = 0;  // video, audio and subtitle tracks of the file
         double speed = 1;
         std::string error;  // the last load failure, empty otherwise
+        bool readFailed = false;  // the video's file could not be read on (readRange): an end now is a cut, not the end
+        bool soundEnded = false;  // the separate sound's file gave out and what was read of it has been played
     };
     State state() const;
 

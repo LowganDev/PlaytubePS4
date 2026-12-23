@@ -5,12 +5,15 @@
 #include <mpv/stream_cb.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <strings.h>
 
 #include "core/log.hpp"
@@ -34,10 +37,17 @@ struct Engine::Impl {
     struct Ranged {
         std::string url;
         std::int64_t size = 0;
+        bool audio = false;  // the separate sound
     };
     std::shared_ptr<const RangeReader> readRange;
+    double rangeRetrySeconds = 20;
+    std::shared_ptr<std::atomic<bool>> readFailed = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<bool>> soundFailed = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<unsigned>> jumps = std::make_shared<std::atomic<unsigned>>(0);  // seeks asked for
     std::mutex rangedMutex;
     std::vector<Ranged> ranged;
+    // every RangeStream opened, kept until mpv is gone: mpv may still call cancel_fn after close_fn
+    std::vector<std::shared_ptr<void>> streams;
 
     ~Impl() {
         if (render != nullptr) {
@@ -78,6 +88,15 @@ struct Engine::Impl {
         int value = 0;
         return mpv_get_property(mpv, name, MPV_FORMAT_FLAG, &value) >= 0 && value != 0;
     }
+    // the sound that failed is played out: mpv's sound stands still, or is gone, while the picture goes on (during a
+    // seek it has no position either)
+    bool soundEnded(double position) const {
+        if (!*soundFailed || flag("seeking")) {
+            return false;
+        }
+        double sound = 0;
+        return mpv_get_property(mpv, "audio-pts", MPV_FORMAT_DOUBLE, &sound) < 0 || sound < position - 1;
+    }
     std::string text(const char* name) const {
         char* value = mpv_get_property_string(mpv, name);
         std::string out = value != nullptr ? value : "";
@@ -113,11 +132,19 @@ constexpr char kRangeScheme[] = "ptrange";
 constexpr std::int64_t kFirstRange = 128 * 1024;  // the file's index and its first pictures: soon there
 constexpr std::int64_t kMinRange = 64 * 1024;
 constexpr std::int64_t kMaxRange = 8 * 1024 * 1024;
-constexpr double kRangeSeconds = 2;  // a range is what the connection brings in about that long
+// a range the network loses is asked again after these waits (ms), as FFmpeg's own reconnection: a short cut of the
+// connection must not end the video
+constexpr int kRangeRetryMs[] = {0, 500, 1000, 2000, 4000};
+constexpr std::int64_t kSeekRange = 512 * 1024;       // after a jump: the pictures there soon
+constexpr std::int64_t kMaxAudioRange = 1024 * 1024;  // a minute of sound: the rest of the line is the picture's
+constexpr int kFailedRestMs = 5000;  // a file that could not be read is left alone (mpv reads on after an error)
+// a range is what the connection brings in about that long (each request costs some 0.4 s to a far server: shorter
+// ranges waste the line)
+constexpr double kRangeSeconds = 2;
 
 // One file read a range at a time (a read waits for its whole range). The range's size follows the connection:
 // what the last one's speed brings in two seconds, so that a weak connection starts soon and a fast one is not
-// slowed down by small requests. A range that fails is asked once more, half as long.
+// slowed down by small requests. A range that fails is asked again, half as long.
 struct RangeStream {
     std::shared_ptr<const RangeReader> read;
     std::string url;
@@ -126,30 +153,74 @@ struct RangeStream {
     std::int64_t bufferStart = 0;
     std::string buffer;
     std::int64_t range = kFirstRange;
+    std::int64_t maxRange = kMaxRange;
+    double retrySeconds = 20;
+    // the separate sound: asked until it comes or is refused, while mpv has sound in hand (`came`). mpv reads no
+    // further after an error, and the video would go on without its sound; with none in hand, mpv holds the picture
+    // until the read ends, so the usual limits apply
+    bool persistent = false;
+    bool came = false;  // a range came since the file was opened, or since the last jump
+    std::shared_ptr<std::atomic<bool>> failed;  // Impl::readFailed, or soundFailed for the separate sound
+    std::shared_ptr<const std::atomic<unsigned>> jumps;  // Impl::jumps
+    unsigned jumpsAtAsk = 0;
+    std::chrono::steady_clock::time_point restUntil{};
+    bool refused = false;  // the address answers no more: mpv's further reads ask nothing
     core::CancelToken cancel;
 
     bool fill() {
-        for (int attempt = 0; attempt < 2; ++attempt) {
+        if (refused || std::chrono::steady_clock::now() < restUntil) {
+            return false;
+        }
+        const bool done = ask();
+        if (!done) {
+            restUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(kFailedRestMs);
+        }
+        if (!cancel.cancelled()) {
+            *failed = !done;
+        }
+        return done;
+    }
+
+    // a jump was made while the sound was asked without limit: mpv makes it only once this read has ended
+    bool jumpedOver() const { return persistent && came && *jumps != jumpsAtAsk; }
+
+    bool ask() {
+        jumpsAtAsk = *jumps;
+        const auto giveUp = std::chrono::steady_clock::now() +
+                            std::chrono::milliseconds(static_cast<std::int64_t>(retrySeconds * 1000));
+        for (std::size_t attempt = 0;; ++attempt) {
             const std::int64_t last = std::min(size, position + range) - 1;
             const auto started = std::chrono::steady_clock::now();
-            buffer.clear();
-            if ((*read)(url, position, last, buffer, cancel) && !buffer.empty()) {
+            buffer = std::string();  // its memory given back before the next one comes
+            const RangeRead result = (*read)(url, position, last, buffer, cancel);
+            if (result == RangeRead::Done && !buffer.empty()) {
                 bufferStart = position;
+                came = true;
                 const double took =
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
                 const double speed = static_cast<double>(buffer.size()) / std::max(took, 0.05);
                 // at most twice the last one: a first range that came at once says little of the speed
-                range = std::max(kMinRange, std::min({kMaxRange, range * 2,
+                range = std::max(kMinRange, std::min({maxRange, range * 2,
                                                       static_cast<std::int64_t>(speed * kRangeSeconds)}));
                 return true;
             }
             buffer.clear();
-            if (cancel.cancelled()) {
-                break;
+            refused = result == RangeRead::Refused;
+            const bool enough = !(persistent && came) && (attempt >= std::size(kRangeRetryMs) ||
+                                                          std::chrono::steady_clock::now() >= giveUp);
+            if (refused || enough || !pause(kRangeRetryMs[std::min(attempt, std::size(kRangeRetryMs) - 1)])) {
+                return false;
             }
             range = std::max(kMinRange, range / 2);
         }
-        return false;
+    }
+
+    // false when cancelled or jumped over meanwhile
+    bool pause(int ms) const {
+        for (; ms > 0 && !cancel.cancelled() && !jumpedOver(); ms -= 50) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return !cancel.cancelled() && !jumpedOver();
     }
 
     static std::int64_t readFn(void* cookie, char* out, std::uint64_t wanted) {
@@ -175,10 +246,19 @@ struct RangeStream {
             return MPV_ERROR_GENERIC;
         }
         self->position = offset;  // what is in the buffer is kept: a short seek stays inside it
+        if (offset < self->bufferStart ||
+            offset > self->bufferStart + static_cast<std::int64_t>(self->buffer.size())) {
+            self->range = std::min(self->range, kSeekRange);
+            if (self->persistent && self->came) {
+                self->restUntil = {};  // the jump ended the read: its new place is asked at once
+            }
+            self->came = false;
+        }
         return offset;
     }
     static std::int64_t sizeFn(void* cookie) { return static_cast<RangeStream*>(cookie)->size; }
-    static void closeFn(void* cookie) { delete static_cast<RangeStream*>(cookie); }
+    // its memory given back; the stream itself stays (Impl::streams)
+    static void closeFn(void* cookie) { static_cast<RangeStream*>(cookie)->buffer = std::string(); }
     static void cancelFn(void* cookie) { static_cast<RangeStream*>(cookie)->cancel.cancel(); }
 };
 
@@ -247,6 +327,11 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions& options, std::functi
             setOption(mpv, "cache-secs", std::to_string(static_cast<long long>(options.cacheSeconds)));
         }
     }
+    if (options.readRange && options.cacheDir.empty()) {
+        // ranges come at full speed: without a bound the sound alone would fill its 64 MiB, an hour ahead, on the
+        // picture's share of the line
+        setOption(mpv, "cache-secs", "300");
+    }
     // the picture is converted at its own size: swscale's fast paths (SIMD) instead of its accurate C path,
     // which cost 110 ms per 1080p picture on the PS4 (3 ms with these)
     setOption(mpv, "sws-fast", "yes");
@@ -309,11 +394,13 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions& options, std::functi
     }
     if (options.readRange) {
         impl->readRange = std::make_shared<const RangeReader>(options.readRange);
+        impl->rangeRetrySeconds = options.rangeRetrySeconds;
         const auto open = [](void* data, char* uri, mpv_stream_cb_info* info) -> int {
             auto* self = static_cast<Impl*>(data);
             const char* number = std::strstr(uri, "://");
             const std::size_t index = number != nullptr ? static_cast<std::size_t>(std::atoi(number + 3)) : 0;
-            auto stream = std::make_unique<RangeStream>();
+            auto stream = std::make_shared<RangeStream>();
+            bool audio = false;
             {
                 const std::lock_guard<std::mutex> lock(self->rangedMutex);
                 if (number == nullptr || index >= self->ranged.size()) {
@@ -321,9 +408,21 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions& options, std::functi
                 }
                 stream->url = self->ranged[index].url;
                 stream->size = self->ranged[index].size;
+                audio = self->ranged[index].audio;
             }
             stream->read = self->readRange;
-            info->cookie = stream.release();
+            stream->retrySeconds = self->rangeRetrySeconds;
+            stream->jumps = self->jumps;
+            stream->failed = audio ? self->soundFailed : self->readFailed;
+            if (audio) {
+                stream->maxRange = kMaxAudioRange;
+                stream->persistent = true;
+            }
+            info->cookie = stream.get();
+            {
+                const std::lock_guard<std::mutex> lock(self->rangedMutex);
+                self->streams.push_back(std::move(stream));
+            }
             info->read_fn = RangeStream::readFn;
             info->seek_fn = RangeStream::seekFn;
             info->size_fn = RangeStream::sizeFn;
@@ -364,13 +463,15 @@ void Engine::open(const std::string& givenUrl, double startSeconds, const std::s
     // by ranges when the reader is there and the address tells the file's size; else the address as it is
     std::string url = givenUrl;
     std::string audioUrl = givenAudio;
+    *impl_->readFailed = false;
+    *impl_->soundFailed = false;
     if (impl_->readRange && !playlist) {
         const std::lock_guard<std::mutex> lock(impl_->rangedMutex);
         impl_->ranged.clear();
         for (std::string* address : {&url, &audioUrl}) {
             const std::int64_t size = sizeInAddress(*address);
             if (!address->empty() && size > 0) {
-                impl_->ranged.push_back({*address, size});
+                impl_->ranged.push_back({*address, size, address == &audioUrl});
                 *address = std::string(kRangeScheme) + "://" + std::to_string(impl_->ranged.size() - 1);
             }
         }
@@ -409,6 +510,7 @@ void Engine::setPaused(bool paused) {
 }
 
 void Engine::seekTo(double seconds) {
+    ++*impl_->jumps;
     const std::string target = std::to_string(seconds);
     impl_->command({"seek", target.c_str(), "absolute"});
 }
@@ -449,6 +551,8 @@ Engine::State Engine::state() const {
     s.tracks = static_cast<int>(impl_->integer("track-list/count"));
     s.speed = impl_->number("speed");
     s.error = impl_->error;
+    s.readFailed = *impl_->readFailed;
+    s.soundEnded = impl_->soundEnded(s.position);
     return s;
 }
 

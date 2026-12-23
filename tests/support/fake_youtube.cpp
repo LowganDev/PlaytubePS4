@@ -1,6 +1,9 @@
 #include "support/fake_youtube.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cstring>
+#include <memory>
 #include <thread>
 #include <utility>
 
@@ -18,6 +21,28 @@ namespace playtube::test {
 namespace {
 
 std::string youtubeFixture(const char* name) { return readFixture(std::string("youtube/") + name); }
+
+// Generated media from byte `offset`: byte n is byte n % 4 (little end first) of the word number n / 4.
+std::string generatedBytes(std::size_t offset, std::size_t length) {
+    std::string out(length, '\0');
+    std::size_t i = 0;
+    const auto byteAt = [](std::size_t at) {
+        return static_cast<char>((static_cast<std::uint32_t>(at / 4) >> (8 * (at % 4))) & 0xffu);
+    };
+    for (; i < length && (offset + i) % 4 != 0; ++i) {
+        out[i] = byteAt(offset + i);
+    }
+    for (; i + 4 <= length; i += 4) {  // whole words at a time: the tests' files are tens of MiB
+        const auto word = static_cast<std::uint32_t>((offset + i) / 4);
+        const char bytes[4] = {static_cast<char>(word & 0xffu), static_cast<char>((word >> 8) & 0xffu),
+                               static_cast<char>((word >> 16) & 0xffu), static_cast<char>(word >> 24)};
+        std::memcpy(&out[i], bytes, 4);
+    }
+    for (; i < length; ++i) {
+        out[i] = byteAt(offset + i);
+    }
+    return out;
+}
 
 void writeToString(void* context, void* data, int size) {
     static_cast<std::string*>(context)->append(static_cast<const char*>(data), static_cast<std::size_t>(size));
@@ -294,6 +319,12 @@ FakeYouTube::FakeYouTube() {
                     baseUrl() + "/api/stats/playback" + query + R"("},"videostatsWatchtimeUrl":{"baseUrl":")" +
                     baseUrl() + "/api/stats/watchtime" + query + R"("}}})";
         } else if (endpoint == "player") {
+            int delay = 0;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                delay = playerDelayMs_;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(delay));
             std::lock_guard<std::mutex> lock(mutex_);
             const auto found = players_.find(client);
             reply = found != players_.end() ? found->second : youtubeFixture("player_refused.json");
@@ -338,12 +369,19 @@ FakeYouTube::FakeYouTube() {
     });
     http.Get(R"(/media/(\d+))", [this](const httplib::Request& req, httplib::Response& res) {
         record(req);
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::unique_lock<std::mutex> lock(mutex_);
         const int itag = std::stoi(req.matches[1]);
         const std::string range = req.get_header_value("Range");
         const bool deep = !range.empty() && range.rfind("bytes=0-", 0) != 0;
-        if (refused_.count(itag) != 0 || (deep && refusedDeep_.count(itag) != 0)) {
+        const auto left = refusedAfter_.find(itag);
+        const bool spent = left != refusedAfter_.end() && left->second-- <= 0;
+        if (spent || refused_.count(itag) != 0 || (deep && refusedDeep_.count(itag) != 0)) {
             res.status = 403;
+            return;
+        }
+        if (generated_ > 0) {
+            lock.unlock();
+            answerGenerated(req, res);
             return;
         }
         // as long as its clen; ranges answered
@@ -410,6 +448,11 @@ void FakeYouTube::setTokenDelay(int milliseconds) {
     tokenDelayMs_ = milliseconds;
 }
 
+void FakeYouTube::delayPlayer(int milliseconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    playerDelayMs_ = milliseconds;
+}
+
 void FakeYouTube::revokeRefreshToken(const std::string& token) {
     std::lock_guard<std::mutex> lock(mutex_);
     revoked_.insert(token);
@@ -470,9 +513,134 @@ std::string FakeYouTube::playerReply(std::initializer_list<int> itags) const {
            R"("streamingData":{"adaptiveFormats":[)" + formats + "]}}";
 }
 
-void FakeYouTube::servePlayableMedia() {
+void FakeYouTube::servePlayableMedia() { serveMedia("media/clip.mp4"); }
+
+void FakeYouTube::serveMedia(const std::string& fixture) { serveMediaBytes(readFixture(fixture)); }
+
+void FakeYouTube::serveMediaBytes(std::string bytes) {
     std::lock_guard<std::mutex> lock(mutex_);
-    media_ = readFixture("media/clip.mp4");
+    media_ = std::move(bytes);
+}
+
+void FakeYouTube::refuseMediaAfter(int itag, int requests) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    refusedAfter_[itag] = requests;
+}
+
+void FakeYouTube::serveGeneratedMedia(std::size_t size, int pieceDelayMs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    generated_ = size;
+    pieceDelayMs_ = pieceDelayMs;
+}
+
+std::string FakeYouTube::generatedMedia(std::size_t size) { return generatedBytes(0, size); }
+
+void FakeYouTube::refuseRangeAt(long long offset, int status, int delayMs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    refusedAt_[offset] = {status, delayMs};
+}
+
+void FakeYouTube::cutRangeAt(long long offset) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    cutAt_.insert(offset);
+}
+
+void FakeYouTube::holdRangeAt(long long offset, int delayMs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    heldAt_[offset] = delayMs;
+}
+
+void FakeYouTube::onRefusal(std::function<void()> hook) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    onRefusal_ = std::move(hook);
+}
+
+void FakeYouTube::ignoreRanges() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    ignoreRanges_ = true;
+}
+
+int FakeYouTube::maxMediaInFlight() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return maxMediaInFlight_;
+}
+
+void FakeYouTube::answerGenerated(const httplib::Request& req, httplib::Response& res) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    const std::size_t size = generated_;
+    long long first = 0;
+    long long last = static_cast<long long>(size) - 1;
+    if (req.ranges.size() == 1) {
+        first = req.ranges[0].first;
+        last = req.ranges[0].second >= 0 ? req.ranges[0].second : last;
+    }
+    for (const auto& [at, refusal] : refusedAt_) {
+        if (at >= first && at <= last) {
+            const int status = refusal.first;
+            const int delay = refusal.second;
+            const std::function<void()> hook = onRefusal_;
+            lock.unlock();
+            std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+            if (hook) {
+                hook();
+            }
+            res.status = status;
+            return;
+        }
+    }
+    long long cut = -1;
+    for (auto it = cutAt_.begin(); it != cutAt_.end(); ++it) {
+        if (*it >= first && *it <= last) {
+            cut = *it;
+            cutAt_.erase(it);
+            break;
+        }
+    }
+    int hold = 0;
+    for (auto it = heldAt_.begin(); it != heldAt_.end(); ++it) {
+        if (it->first >= first && it->first <= last) {
+            hold = it->second;
+            heldAt_.erase(it);
+            break;
+        }
+    }
+    if (ignoreRanges_) {
+        res.status = 200;  // the whole file, whatever was asked
+    }
+    const int delay = pieceDelayMs_;
+    maxMediaInFlight_ = std::max(maxMediaInFlight_, ++mediaInFlight_);
+    lock.unlock();
+    std::this_thread::sleep_for(std::chrono::milliseconds(hold));
+    // counted out just before its last piece goes: once the client holds the whole answer, it no longer counts
+    auto counted = std::make_shared<bool>(true);
+    const auto leave = [this, counted] {
+        if (*counted) {
+            *counted = false;
+            std::lock_guard<std::mutex> guard(mutex_);
+            --mediaInFlight_;
+        }
+    };
+    res.set_content_provider(
+        size, "video/mp4",
+        [leave, delay, cut](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
+            if (cut >= 0 && static_cast<long long>(offset) >= cut) {
+                leave();
+                return false;  // the connection closes here
+            }
+            std::size_t piece = std::min<std::size_t>(length, 64 * 1024);
+            if (cut >= 0) {
+                piece = std::min(piece, static_cast<std::size_t>(cut) - offset);
+            }
+            if (piece == length) {
+                leave();
+            }
+            if (delay > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+            }
+            const std::string bytes = generatedBytes(offset, piece);
+            return sink.write(bytes.data(), bytes.size());
+        },
+        [leave](bool) { leave(); });
 }
 
 void FakeYouTube::refuseDeepRanges(int itag) {

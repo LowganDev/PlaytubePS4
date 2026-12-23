@@ -32,6 +32,7 @@ TEST_CASE("autoplay: a file that ends minutes before its end was cut, not finish
 TEST_CASE("autoplay: a second cut at the same place is the end; after some play it is a cut again") {
     CHECK_FALSE(app::streamCutShort(384, 615, 384));  // started again there, ended at once
     CHECK_FALSE(app::streamCutShort(387, 615, 384));
+    CHECK(app::streamCutShort(120, 615, 384));         // gone back, then cut there
     CHECK(app::streamCutShort(450, 615, 384));        // played a minute more, cut again
 }
 

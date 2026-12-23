@@ -165,7 +165,7 @@ player::EngineOptions engineOptions(const AppSession& session, const std::string
     options.audioOutput = "sdl";
     options.decoderThreads = 4;  // of the 6 cores an app gets (the UI uses the others)
 #endif
-    if (session.synchronous) {
+    if (session.synchronous || session.fixedClock) {
         options.audioOutput = "null";  // tests
     }
     options.fontsDir = resources + "/fonts";
@@ -202,18 +202,21 @@ player::RangeReader rangeReader(const net::HttpClient& http, const std::string& 
         request.url = url;
         request.headers = {{"User-Agent", userAgent},
                            {"Range", "bytes=" + std::to_string(first) + "-" + std::to_string(last)}};
-        request.maxBodyBytes = static_cast<std::size_t>(last - first + 1);
+        request.timeoutMs = 12000;  // some ten times what a range should take
+        request.maxBodyBytes = static_cast<std::size_t>(last - first + 1) + 64 * 1024;  // (an error's page fits)
         auto reply = http.send(request, {}, cancel);
         if (!reply.ok() || reply.value().status != 206 ||
             reply.value().body.size() != static_cast<std::size_t>(last - first + 1)) {
             if (!cancel.cancelled()) {
-                PF_LOG_WARN("player: a range was refused: %s", reply.ok() ? std::to_string(reply.value().status).c_str()
-                                                                         : reply.error().message.c_str());
+                PF_LOG_WARN("player: a range did not come: %s",
+                            reply.ok() ? std::to_string(reply.value().status).c_str() : reply.error().message.c_str());
             }
-            return false;
+            const long status = reply.ok() ? reply.value().status : 0;
+            const bool refused = status == 403 || status == 404 || status == 410 || status == 416;
+            return refused ? player::RangeRead::Refused : player::RangeRead::Failed;
         }
         out = std::move(reply.value().body);
-        return true;
+        return player::RangeRead::Done;
     };
 }
 
@@ -1179,7 +1182,7 @@ private:
         ui::View* opener = focusedNow();
         showModal(opener, ui::makeChoiceDialog(ui::tr("player.quality"), names, selected, [this](int index) {
             maxHeight_ = kHeights[index];
-            restart();  // the same second at the new quality
+            start(lastPosition_);  // the same second at the new quality
             refreshSettings();
         }));
     }
@@ -1594,6 +1597,7 @@ private:
 
     void start(double at) {
         frameShown_ = false;
+        asking_ = true;
         playedSeconds_ = 0;
         playedFrom_ = -1;
         wakeRestartAtMs_ = 0;  // whatever starts the video again, a restart that waited is no longer due
@@ -1672,8 +1676,12 @@ private:
     }
 
     void onStreams(core::Result<youtube::Streams> streams, double at) {
+        asking_ = false;
         if (!shown_) {
             return;  // hidden meanwhile: onShow starts again
+        }
+        if (errorShown_) {
+            return;  // nothing plays behind the dialog: its Retry asks again
         }
         if (engine_ && engine_->state().position > 0) {
             at = engine_->state().position;  // it kept playing while the new streams were asked for
@@ -1714,6 +1722,12 @@ private:
                    streams_.client != "download";
         preloadWhole_ = preload_ && preloadMinutes == kPreloadWhole;
         loadedTold_ = false;
+        // YouTube's files by bounded ranges, never one request to the end: on the console such a request to a far
+        // server left a 1080p60 video starved after a seek (a Short is small and loops: as it was)
+        if (!shorts_ && !streams_.live && streams_.hls.empty() && streams_.client != "download" &&
+            streams_.client != "Invidious") {  // (an instance may not answer ranges)
+            options.readRange = rangeReader(session_.http(), streams_.userAgent);
+        }
         if (preload_) {
             // at most 9 GiB on the disk, and never into the space the console keeps free (kSpareBytes): with less
             // room than a minute of the video, it reads ahead in memory as without Pre-load
@@ -1725,7 +1739,6 @@ private:
             if (folder && room >= 60) {
                 options.cacheDir = *folder;
                 options.cacheSeconds = std::min(room, preloadWhole_ ? 1e9 : preloadMinutes * 60.0);
-                options.readRange = rangeReader(session_.http(), streams_.userAgent);
                 PF_LOG_INFO("player: pre-load %.0f s (%lld MB free)", options.cacheSeconds, free / (1024 * 1024));
             } else {
                 PF_LOG_INFO("player: pre-load off: %lld MB free", free / (1024 * 1024));
@@ -1733,6 +1746,7 @@ private:
             }
         }
         engine_ = player::Engine::create(options, [] {});
+        frameShown_ = false;  // (the old engine's last pictures set it while the streams were asked for)
         loadStartedMs_ = now();
         if (!engine_) {
             showError(core::makeError(core::ErrorKind::BadResponse, "the player could not start"));
@@ -1872,21 +1886,44 @@ private:
         case player::EngineEvent::Seeked:
             break;
         case player::EngineEvent::EndOfFile:
-            // a stream YouTube cut on the way is no end: asked again and played on from there
-            if (!streams_.live && !shorts_ && streamCutShort(lastPosition_, lastDuration_, lastCutAt_)) {
-                PF_LOG_WARN("player: %s stopped at %s of %s: its stream was cut, starting again there",
-                            videoId_.c_str(), clockText(lastPosition_).c_str(), clockText(lastDuration_).c_str());
-                lastCutAt_ = lastPosition_;
-                restart();
-            } else {
+            if (asking_) {
+                break;  // the engine about to be replaced: what plays next is the new streams
+            }
+            if (!cutShort()) {
                 ended();
             }
             break;
         case player::EngineEvent::Error:
             PF_LOG_WARN("player: %s: %s", videoId_.c_str(), engine_->state().error.c_str());
+            if (asking_) {
+                break;  // (the same)
+            }
             showError(core::makeError(core::ErrorKind::Network, engine_->state().error));  // (the streams were checked)
             break;
         }
+    }
+
+    // The file ended or gives nothing more at the last position: a stream cut on the way is no end. True when that
+    // is so: asked again and played on from there, or, cut again at the same place, said (never taken for the
+    // video's end: the next one would play).
+    bool cutShort() {
+        if (streams_.live || shorts_ || !streamCutShort(lastPosition_, lastDuration_, -1)) {
+            return false;
+        }
+        if (streamCutShort(lastPosition_, lastDuration_, lastCutAt_)) {
+            PF_LOG_WARN("player: %s stopped at %s of %s: its stream was cut, starting again there", videoId_.c_str(),
+                        clockText(lastPosition_).c_str(), clockText(lastDuration_).c_str());
+            lastCutAt_ = lastPosition_;
+            engine_->setPaused(true);  // no sound alone, nor silent pictures, until the new streams are there
+            restart();
+            return true;
+        }
+        const player::Engine::State state = engine_->state();
+        if (!state.readFailed && !state.soundEnded) {
+            return false;  // a video whose length YouTube overstates
+        }
+        showError(core::makeError(core::ErrorKind::Network, "the stream was cut"));
+        return true;
     }
 
     // ---- per frame
@@ -1911,9 +1948,22 @@ private:
         if (pageRetryAtMs_ > 0 && t >= pageRetryAtMs_) {
             askPageAgain();
         }
+        bool sought = false;  // `state` was read before the seek
         if (frameShown_) {  // before the first picture mpv has no position yet: seeks would be lost
             if (const auto target = seek_.due(t)) {
                 engine_->seekTo(*target);
+                sought = true;
+            }
+        }
+        // one of the two files gave out: the picture's, with at most about a second of it left to show (the sound
+        // would go on alone to the end), or the sound's, all played (the picture would go on in silence)
+        const bool gaveOut = (state.readFailed && state.loadedUntil <= state.position + 1) || state.soundEnded;
+        const bool playing = frameShown_ || (state.readFailed && state.position > 0);  // (cut before its first picture)
+        if (gaveOut && !asking_ && playing && !state.paused && !errorShown_ && wakeRestartAtMs_ == 0 &&
+            !seek_.pending() && !sought) {
+            lastPosition_ = state.position > 0 ? state.position : lastPosition_;
+            if (cutShort()) {
+                return;
             }
         }
         if (state.buffering != spinner_->visible || (!frameShown_ && !spinner_->visible)) {
@@ -2193,7 +2243,11 @@ private:
     }
 
     // at the last position the video had (an engine that failed reports none any more)
-    void restart() { start(lastPosition_); }
+    // with new addresses: those it had failed or ended
+    void restart() {
+        session_.youtube().forgetStreams(videoId_);
+        start(lastPosition_);
+    }
 
     void release() {
         if (ui::Application* app = ui::Application::current(); app != nullptr && app->videoSource() == this) {
@@ -2228,6 +2282,10 @@ private:
             return;
         }
         errorShown_ = true;
+        if (engine_) {
+            engine_->setPaused(true);  // (the old quality still playing when the new one is refused)
+        }
+        session_.youtube().forgetStreams(videoId_);  // opened again, it asks for new addresses
         wakeRestartAtMs_ = 0;
         spinner_->visible = false;
         // YouTube's own words when it refused the video, else what went wrong on the way
@@ -2361,6 +2419,7 @@ private:
     bool userSubscribed_ = false;  // the same for the subscription
     bool extrasLoaded_ = false;
     bool frameShown_ = false;
+    bool asking_ = false;  // streams are being asked for: the engine still there only waits to be replaced
     // the seconds of the video played since its start: the small steps of its position while it plays (a seek or a
     // skip is no playing); time paused or the frame loop's speed do not count
     double playedSeconds_ = 0;

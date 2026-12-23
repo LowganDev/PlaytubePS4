@@ -123,6 +123,12 @@ TEST_CASE("player: the streams of the first client that answers, with its User-A
     CHECK(audio.back().range != audio.front().range);
     CHECK(video.back().userAgent.find("Safari") != std::string::npos);
     CHECK(audio.back().userAgent == video.back().userAgent);
+    for (const auto* files : {&video, &audio}) {  // Pre-load is off, and no request goes on to the file's end
+        for (const auto& request : *files) {
+            REQUIRE(request.range.rfind("bytes=", 0) == 0);
+            CHECK(request.range.back() != '-');
+        }
+    }
     shell.press(Action::Back);
     CHECK(shell.application->videoSource() == nullptr);  // the engine released with the screen
 }
@@ -1206,7 +1212,14 @@ TEST_CASE("player: resumed after its addresses expired, the video asks for new o
     shell.press(Action::Confirm);  // play: the addresses still work, nothing asked
     shell.frames(3);
     CHECK(shell.youtube.requestsTo("/youtubei/v1/player").size() == asked);
+    // opened again while they work: nothing asked either
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    CHECK(shell.youtube.requestsTo("/youtubei/v1/player").size() == asked);
     // the same addresses, now past their time (as after a night's pause)
+    shell.session.youtube().forgetStreams("dQw4w9WgXcQ");
     shell.youtube.setPlayer("VISIONOS", withExpiry("1"));
     shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
     app::openVideo(shell.session, "dQw4w9WgXcQ");
@@ -1544,6 +1557,265 @@ void openDemo(Shell& shell) {
 }
 
 }  // namespace
+
+TEST_CASE("player: the picture's file cut on the way, the sound still coming: asked again, then said, never the end") {
+    Shell shell;
+    shell.session.settings().sponsorBlock = false;
+    shell.youtube.serveMedia("media/long.mp4");  // 16 s
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.youtube.refuseMediaAfter(137, 2);  // the probe and the first range, then nothing of the picture
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    const std::size_t asked = shell.youtube.requestsTo("/youtubei/v1/player").size();
+    shell.press(Action::Confirm);  // (the tests' player waits on its first picture)
+    for (int i = 0; i < 900 && !shell.application->hasModal(); ++i) {
+        picture(shell);
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(shell.application->hasModal());  // the new addresses are refused too: said
+    CHECK(shell.youtube.requestsTo("/youtubei/v1/player").size() > asked);
+    CHECK(shell.application->depth() == 2);  // still this video: no other one played
+}
+
+namespace {
+
+// The frame loop for `ms`, or until `done`; how many new pictures it drew.
+template <typename Done>
+int playFor(Shell& shell, int ms, Done done) {
+    int fresh = 0;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < end && !done()) {
+        if (ui::VideoSource* video = shell.application->videoSource()) {
+            fresh += video->renderVideo() ? 1 : 0;
+        }
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return fresh;
+}
+
+int playFor(Shell& shell, int ms) {
+    return playFor(shell, ms, [] { return false; });
+}
+
+std::size_t asked(Shell& shell, const std::string& path) { return shell.youtube.requestsTo(path).size(); }
+
+// A 16 s video playing, whose file `itag` is refused after its first range. Returns once new addresses are being
+// asked for on a worker, as in the app; they come 1.5 s later.
+void playUntilCut(Shell& shell, int itag) {
+    shell.session.settings().sponsorBlock = false;
+    shell.youtube.serveMedia("media/long.mp4");
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.youtube.refuseMediaAfter(itag, 2);  // the probe and the first range
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    const std::size_t before = asked(shell, "/youtubei/v1/player");
+    shell.youtube.delayPlayer(1500);
+    shell.session.synchronous = false;
+    shell.press(Action::Confirm);  // (the tests' player waits on its first picture)
+    playFor(shell, 12000, [&] {
+        return asked(shell, "/youtubei/v1/player") > before || shell.application->hasModal();
+    });
+    shell.session.synchronous = true;  // the new engine without sound output; the reply still comes from the worker
+    REQUIRE(asked(shell, "/youtubei/v1/player") > before);
+}
+
+}  // namespace
+
+TEST_CASE("player: a file cut on the way, the new addresses slow to come: no error, the video goes on past the cut") {
+    for (const int itag : {137, 140}) {  // the picture's file, the sound's
+        CAPTURE(itag);
+        Shell shell;
+        playUntilCut(shell, itag);
+        shell.youtube.refuseMediaAfter(itag, 1000);  // the new addresses work
+        const std::size_t before = asked(shell, "/media/137");
+        playFor(shell, 1200);
+        CHECK_FALSE(shell.application->hasModal());  // while they are asked for
+        playFor(shell, 8000, [&] { return asked(shell, "/media/137") >= before + 2; });  // the probe, then the engine
+        REQUIRE(asked(shell, "/media/137") >= before + 2);
+        shell.press(Action::Confirm);
+        CHECK(playFor(shell, 3500) > 20);
+        CHECK_FALSE(shell.application->hasModal());
+        CHECK(shell.application->depth() == 2);
+        shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));  // left: its place is kept
+        const auto progress = shell.session.progress().find("dQw4w9WgXcQ");
+        REQUIRE(progress);
+        CHECK(progress->position >= 4);  // (cut at some 2 s)
+    }
+}
+
+TEST_CASE("player: a file cut on the way and the new addresses refused too: one error, nothing plays behind it") {
+    for (const int itag : {137, 140}) {
+        CAPTURE(itag);
+        Shell shell;
+        playUntilCut(shell, itag);
+        playFor(shell, 1200);
+        CHECK_FALSE(shell.application->hasModal());  // nothing said before the answer
+        playFor(shell, 8000, [&] { return shell.application->hasModal(); });
+        REQUIRE(shell.application->hasModal());
+        playFor(shell, 300);
+        CHECK(playFor(shell, 500) == 0);
+        shell.press(Action::Back);
+        shell.frames(3);
+        CHECK_FALSE(shell.application->hasModal());
+        CHECK(shell.application->depth() == 1);
+    }
+}
+
+TEST_CASE("player: the new addresses are cut at the same place: said, nothing plays behind the error") {
+    for (const int itag : {137, 140}) {
+        CAPTURE(itag);
+        Shell shell;
+        playUntilCut(shell, itag);
+        shell.youtube.refuseMediaAfter(itag, 2);
+        const std::size_t before = asked(shell, "/media/137");
+        playFor(shell, 8000, [&] { return asked(shell, "/media/137") >= before + 2; });
+        REQUIRE_FALSE(shell.application->hasModal());
+        const std::size_t players = asked(shell, "/youtubei/v1/player");
+        shell.press(Action::Confirm);
+        playFor(shell, 8000, [&] { return shell.application->hasModal(); });
+        REQUIRE(shell.application->hasModal());
+        CHECK(asked(shell, "/youtubei/v1/player") == players);  // not a third time
+        playFor(shell, 300);
+        CHECK(playFor(shell, 500) == 0);
+    }
+}
+
+namespace {
+
+// The 16 s clip with 200 KB of nothing between its index and its pictures: its first range holds no picture.
+std::string clipWithAGap() {
+    constexpr std::uint32_t kGap = 200000;
+    std::string bytes = readFixture("media/long.mp4");
+    const auto read = [&](std::size_t at) {
+        std::uint32_t value = 0;
+        for (std::size_t i = 0; i < 4; ++i) {
+            value = value << 8 | static_cast<unsigned char>(bytes[at + i]);
+        }
+        return value;
+    };
+    const auto big = [](std::uint32_t value) {
+        std::string out;
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            out += static_cast<char>(value >> shift & 0xFF);
+        }
+        return out;
+    };
+    // each track's table of places in the file ("stco": version, count, places) moves by the gap
+    for (std::size_t at = 0; (at = bytes.find("stco", at)) != std::string::npos; at += 4) {
+        const std::uint32_t count = read(at + 8);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            bytes.replace(at + 12 + i * 4, 4, big(read(at + 12 + i * 4) + kGap));
+        }
+    }
+    bytes.insert(bytes.find("mdat") - 4, big(kGap) + "free" + std::string(kGap - 8, '\0'));
+    return bytes;
+}
+
+}  // namespace
+
+TEST_CASE("player: cut again before the first picture while the sound plays: said, not a spinner to the end") {
+    Shell shell;
+    shell.session.settings().sponsorBlock = false;
+    shell.youtube.serveMediaBytes(clipWithAGap());
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.youtube.refuseMediaAfter(137, 3);  // the probe, the index, the first pictures
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    const std::size_t before = asked(shell, "/youtubei/v1/player");
+    shell.youtube.delayPlayer(500);
+    shell.session.synchronous = false;  // (inline, the player would wait a minute for a first picture)
+    shell.press(Action::Confirm);
+    playFor(shell, 9000, [&] { return asked(shell, "/youtubei/v1/player") > before; });
+    REQUIRE(asked(shell, "/youtubei/v1/player") > before);
+    shell.youtube.refuseMediaAfter(137, 2);  // the probe and the index
+    playFor(shell, 6000, [&] { return shell.application->hasModal(); });
+    CHECK(shell.application->hasModal());
+    CHECK(shell.application->depth() == 2);
+    shell.session.synchronous = true;
+}
+
+TEST_CASE("player: a seek back sent once the picture ran out is not taken for a cut") {
+    Shell shell;
+    shell.session.settings().sponsorBlock = false;
+    shell.youtube.serveMedia("media/long.mp4");
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.youtube.refuseMediaAfter(137, 2);
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    const std::size_t before = asked(shell, "/youtubei/v1/player");
+    shell.press(Action::Confirm);
+    shell.press(Action::Left);  // waits for its time, and the app's clock stands still:
+    for (int i = 0; i < 300; ++i) {  // the sound goes on past the picture's last second
+        picture(shell);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(asked(shell, "/youtubei/v1/player") == before);
+    shell.frames(60);
+    picture(shell);  // the seek goes out here
+    CHECK(asked(shell, "/youtubei/v1/player") == before);
+}
+
+namespace {
+
+// `clip` playing, then 720p chosen, its streams coming `delayMs` later from a worker.
+void chooseQualityWhilePlaying(Shell& shell, const std::string& clip, int delayMs) {
+    shell.session.settings().sponsorBlock = false;
+    shell.session.settings().autoplay = false;
+    shell.youtube.serveMedia(clip);
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 136, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.press(Action::Confirm);
+    shell.press(Action::Down);
+    pressAnywhere(shell, "Settings");
+    pressAnywhere(shell, "Quality");
+    shell.session.youtube().forgetStreams("dQw4w9WgXcQ");
+    shell.youtube.delayPlayer(delayMs);
+    shell.session.synchronous = false;
+    pressAnywhere(shell, "720p");
+    shell.session.synchronous = true;
+    shell.press(Action::Back);
+    shell.frames(3);
+    REQUIRE_FALSE(shell.application->hasModal());
+}
+
+}  // namespace
+
+TEST_CASE("player: another quality: the picture goes on meanwhile; refused, it stops behind the error") {
+    Shell shell;
+    chooseQualityWhilePlaying(shell, "media/long.mp4", 1500);
+    shell.youtube.refuseMedia(136);
+    shell.youtube.refuseMedia(137);
+    CHECK(playFor(shell, 1000) > 5);
+    CHECK_FALSE(shell.application->hasModal());
+    playFor(shell, 8000, [&] { return shell.application->hasModal(); });
+    REQUIRE(shell.application->hasModal());
+    playFor(shell, 300);
+    CHECK(playFor(shell, 500) == 0);
+}
+
+TEST_CASE("player: the video ends while another quality is asked for: the player stays, the new streams play") {
+    Shell shell;
+    chooseQualityWhilePlaying(shell, "media/clip.mp4", 6000);
+    playFor(shell, 5000);  // the clip lasts 4 s
+    CHECK(shell.application->depth() == 2);
+    CHECK_FALSE(shell.application->hasModal());
+    playFor(shell, 8000, [&] { return asked(shell, "/media/136") >= 2; });
+    CHECK(asked(shell, "/media/136") >= 2);
+    CHECK(shell.application->depth() == 2);
+}
 
 TEST_CASE("player: Down selects the timeline, Down again the icons, Up climbs back one level at a time") {
     Shell shell;

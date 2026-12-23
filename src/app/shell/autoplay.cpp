@@ -1,6 +1,7 @@
 #include "app/shell/autoplay.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace playtube::app {
 
@@ -8,7 +9,7 @@ bool streamCutShort(double position, double duration, double lastCutAt) {
     if (duration <= 0 || duration - position <= kCutShortSeconds) {
         return false;
     }
-    return lastCutAt < 0 || position >= lastCutAt + 5;
+    return lastCutAt < 0 || std::fabs(position - lastCutAt) >= 5;
 }
 
 const youtube::Video* nextToPlay(const std::vector<youtube::Video>& related, bool shorts,

@@ -50,12 +50,16 @@ struct DownloadFiles {
     std::string thumbnail;  // empty when none could be fetched
 };
 
-// One file read a bounded range at a time (YouTube sends a request to the end of the file at about twice the
-// speed the video plays, and bounded ranges as fast as the connection goes), into "<path>.part", continued from
-// what that part already holds. The range's size follows the connection: what the last one's speed brings in two
-// seconds, 256 KiB to 10 MiB. `size`: the file's length when the address tells it (0: read until a range comes
-// short). `progress` gets the bytes this file holds so far. The part file is renamed to `path` once whole; it stays
-// when the download stops early (cancelled, refused, no network).
+// One file read in bounded ranges (YouTube sends a request to the end of the file at about twice the speed the
+// video plays, and bounded ranges as fast as the connection goes), into "<path>.part", continued from what that
+// part already holds. A first range of 256 KiB goes alone; answered as a range, with `size` known, the rest comes
+// 4 ranges at once, each on its own connection (threads of this call, all ended when it returns), written in file
+// order: the part is always a start of the file. A range's size follows its connection: what the last one's speed
+// brings in two seconds, 256 KiB to 8 MiB (at most 4 ranges, 32 MiB, claimed and not yet written; up to 10 MiB
+// when one at a time). `size`: the file's length when the address tells it (0: one range at a time until one comes
+// short). `progress` gets the bytes the part holds, on the calling thread. The part file is renamed to `path` once
+// whole; it stays when the download stops early (cancelled, refused, no network): a range that fails stops them
+// all, at once when refused, after 3 tries when its connection failed; a cancel always ends as Cancelled.
 // `roomFor` (optional): asked before each range with its length; false stops the file (ErrorKind::Storage, "no
 // space") with its part kept.
 core::Result<long long> downloadByRanges(const net::HttpClient& http, const std::string& url,
@@ -115,6 +119,8 @@ public:
     std::function<long long()> freeSpace;
     // What the thumbnail is fetched with (the session's pictures); none: no thumbnail is kept.
     std::function<core::Result<std::string>(const std::string& url, const core::CancelToken&)> fetchImage;
+    // A file could not be had from its address: `resolve` must give new ones next.
+    std::function<void(const std::string& videoId)> forgetStreams;
 
 private:
     struct Entry {
@@ -124,6 +130,7 @@ private:
     void loop();
     bool runOne();  // the oldest waiting one, to its end; false when none waits
     void fetch(const std::string& videoId, const core::CancelToken& cancel);
+    void forgetAddresses(const std::string& videoId, core::ErrorKind error) const;
     void finish(const std::string& videoId, std::optional<core::ErrorKind> error, bool paused);
     Entry* entry(const std::string& videoId);
     const Entry* entry(const std::string& videoId) const;

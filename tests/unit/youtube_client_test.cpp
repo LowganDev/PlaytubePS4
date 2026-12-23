@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <ctime>
 #include <string>
 
 #include "net/http.hpp"
@@ -209,6 +210,227 @@ TEST_CASE("client: a client refused in the bot check's words rests too, whatever
     CHECK(yt.requestsTo("/youtubei/v1/player").back().clientName == "VISIONOS");
 }
 
+TEST_CASE("client: during a block, clients whose files are refused rest like those refused in words") {
+    // seen 2026-12-22 on the console: VISIONOS gives addresses whose files are refused, ANDROID_VR says "robot"
+    FakeYouTube yt;
+    yt.servePlayableMedia();
+    for (const int itag : {18, 137, 140}) {
+        yt.refuseMedia(itag);
+    }
+    for (const char* name : {"VISIONOS", "IOS", "ANDROID"}) {
+        yt.setPlayer(name, yt.playerReply({18, 137, 140}));
+    }
+    const auto http = testHttp();
+    Client client(http, at(yt), "fr", "FR");
+    auto now = std::chrono::steady_clock::now();
+    client.setClock([&now] { return now; });
+    CHECK(client.streams("dQw4w9WgXcQ", 1080).error().kind == core::ErrorKind::Blocked);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4);
+    const auto second = client.streams("yD1EYj8xct0", 1080);
+    REQUIRE_FALSE(second.ok());
+    CHECK(second.error().kind == core::ErrorKind::Blocked);
+    CHECK(second.error().message == "Connectez-vous pour confirmer que vous n'\xC3\xAAtes pas un robot");
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2);  // the first client alone, twice (a new id)
+    CHECK(client.streams("yD1EYj8xct0", 1080).error().kind == core::ErrorKind::Blocked);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2 + 1);
+    now += std::chrono::minutes(11);  // the rest is over: every client is asked again
+    CHECK(client.streams("yD1EYj8xct0", 1080).error().kind == core::ErrorKind::Blocked);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2 + 1 + 4);
+}
+
+TEST_CASE("client: one client resting is a block too: the files refused to the others are not asked again") {
+    FakeYouTube yt;
+    yt.servePlayableMedia();
+    yt.refuseMedia(137);
+    for (const char* name : {"VISIONOS", "IOS", "ANDROID"}) {
+        yt.setPlayer(name, yt.playerReply({18, 137, 140}));
+    }
+    yt.setPlayer("VISIONOS", yt.playerReply({137, 140}));  // no 360p of its own: ANDROID_VR is asked, says "robot"
+    const auto http = testHttp();
+    Client client(http, at(yt), "fr", "FR");
+    auto now = std::chrono::steady_clock::now();
+    client.setClock([&now] { return now; });
+    REQUIRE(client.streams("dQw4w9WgXcQ", 1080).ok());  // IOS's 360p
+    yt.refuseMedia(18);
+    CHECK(client.streams("yD1EYj8xct0", 1080).error().kind == core::ErrorKind::Blocked);
+    const std::size_t asked = yt.requestsTo("/youtubei/v1/player").size();
+    CHECK(client.streams("yD1EYj8xct0", 1080).error().kind == core::ErrorKind::Blocked);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == asked + 1);
+}
+
+TEST_CASE("client: during a block, nothing to play is told as the block at every try") {
+    // seen 2026-12-23 on the console: "no playable stream" at each "Try again", IOS and ANDROID asked every time
+    FakeYouTube yt;  // ANDROID_VR: "pas un robot"
+    yt.servePlayableMedia();
+    yt.refuseMedia(137);
+    for (const char* name : {"VISIONOS", "IOS", "ANDROID"}) {
+        yt.setPlayer(name, yt.playerReply({137, 140}));  // no 360p, all that is taken from IOS and ANDROID
+    }
+    const auto http = testHttp();
+    const Client client(http, at(yt), "fr", "FR");
+    for (int call = 1; call <= 4; ++call) {
+        CAPTURE(call);
+        const auto streams = client.streams("dQw4w9WgXcQ", 1080);
+        REQUIRE_FALSE(streams.ok());
+        CHECK(streams.error().kind == core::ErrorKind::Blocked);
+        CHECK(streams.error().message == "Connectez-vous pour confirmer que vous n'\xC3\xAAtes pas un robot");
+    }
+}
+
+TEST_CASE("client: during a block, the clients with nothing to play for a video play the next one") {
+    FakeYouTube yt;  // ANDROID_VR: "pas un robot"
+    for (const char* name : {"VISIONOS", "IOS", "ANDROID"}) {
+        yt.setPlayer(name, yt.playerReply({}));
+    }
+    SUBCASE("none of the three has anything") {}
+    SUBCASE("ANDROID says the video is gone") {  // it does not rest: it must not be the only one left
+        yt.setPlayer("ANDROID", R"({"playabilityStatus":{"status":"ERROR","reason":"Vid\u00e9o non disponible"}})");
+    }
+    const auto http = testHttp();
+    const Client client(http, at(yt), "fr", "FR");
+    CHECK(client.streams("dQw4w9WgXcQ", 1080).error().kind == core::ErrorKind::Blocked);
+    yt.setPlayer("VISIONOS", yt.playerReply({137, 140}));
+    yt.setPlayer("ANDROID", yt.playerReply({18}));
+    const auto next = client.streams("yD1EYj8xct0", 1080);
+    REQUIRE(next.ok());
+    CHECK(next.value().client == "VISIONOS");
+    CHECK(next.value().height == 1080);
+}
+
+TEST_CASE("client: with no bot check, clients with nothing to play are asked again each time") {
+    FakeYouTube yt;
+    yt.servePlayableMedia();
+    yt.refuseMedia(137);
+    for (const char* name : {"VISIONOS", "ANDROID_VR", "IOS", "ANDROID"}) {
+        yt.setPlayer(name, yt.playerReply({137, 140}));
+    }
+    const auto http = testHttp();
+    const Client client(http, at(yt), "fr", "FR");
+    for (std::size_t call = 1; call <= 3; ++call) {
+        CHECK(client.streams("dQw4w9WgXcQ", 1080).error().kind == core::ErrorKind::BadResponse);
+        CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 * call);
+    }
+}
+
+TEST_CASE("client: one client resting, the others with nothing to play: the block, unless something else is known") {
+    FakeYouTube yt;
+    yt.setPlayer("VISIONOS", yt.playerReply({}));
+    yt.setPlayer("IOS", yt.playerReply({18}));
+    const auto http = testHttp();
+    const Client client(http, at(yt), "fr", "FR");
+    REQUIRE(client.streams("dQw4w9WgXcQ", 1080).ok());  // IOS's 360p; ANDROID_VR rests
+    yt.setPlayer("IOS", yt.playerReply({}));
+    yt.setPlayer("ANDROID", yt.playerReply({}));
+    const auto asked = [&yt] { return yt.requestsTo("/youtubei/v1/player").size(); };
+    const std::size_t before = asked();
+    SUBCASE("a client did not answer: that error") {
+        yt.failNext("/youtubei/v1/player", 503);
+        const auto failed = client.streams("dQw4w9WgXcQ", 1080);
+        REQUIRE_FALSE(failed.ok());
+        CHECK(failed.error().httpStatus == 503);
+        CHECK(asked() == before + 3);
+    }
+    SUBCASE("the network failed while a file was probed: not told as the block") {
+        std::string unreachable = yt.playerReply({18});
+        unreachable.replace(unreachable.find(yt.baseUrl()), yt.baseUrl().size(), "https://127.0.0.1:9");
+        yt.setPlayer("IOS", unreachable);
+        CHECK(client.streams("dQw4w9WgXcQ", 1080).error().kind == core::ErrorKind::BadResponse);
+    }
+    SUBCASE("a client says why: its words") {
+        yt.setPlayer("ANDROID",
+                     R"({"playabilityStatus":{"status":"ERROR","reason":"Vid\u00e9o non disponible"}})");
+        const auto gone = client.streams("dQw4w9WgXcQ", 1080);
+        REQUIRE_FALSE(gone.ok());
+        CHECK(gone.error().kind == core::ErrorKind::Server);
+        CHECK(gone.error().message == "Vid\xC3\xA9o non disponible");
+    }
+    SUBCASE("a new visitor id brings one back") {
+        yt.setPlayer("VISIONOS", yt.playerReply({137, 140}));
+        yt.expireVisitor();  // its files refused with the old id
+        const auto back = client.streams("dQw4w9WgXcQ", 1080);
+        REQUIRE(back.ok());
+        CHECK(back.value().client == "VISIONOS");
+        CHECK(back.value().height == 1080);
+    }
+    SUBCASE("nothing else is known: the block, and they are asked again") {
+        CHECK(client.streams("dQw4w9WgXcQ", 1080).error().kind == core::ErrorKind::Blocked);
+        CHECK(asked() == before + 3);
+        CHECK(client.streams("dQw4w9WgXcQ", 1080).error().kind == core::ErrorKind::Blocked);
+        CHECK(asked() == before + 6);
+    }
+}
+
+TEST_CASE("client: a video asked again within its addresses' time costs no new player request") {
+    FakeYouTube yt;
+    yt.servePlayableMedia();
+    const auto withExpiry = [&yt](long seconds) {  // the addresses say until when they work, as YouTube's do
+        std::string reply = yt.playerReply({18, 136, 137, 140});
+        const std::string expire = "?expire=" + std::to_string(std::time(nullptr) + seconds) + "&";
+        for (std::size_t mark = 0; (mark = reply.find('?', mark)) != std::string::npos; mark += expire.size()) {
+            reply.replace(mark, 1, expire);
+        }
+        return reply;
+    };
+    yt.setPlayer("VISIONOS", withExpiry(6 * 3600));
+    const auto http = testHttp();
+    const Client client(http, at(yt), "fr", "FR");
+    const auto first = client.streams("dQw4w9WgXcQ", 1080);
+    REQUIRE(first.ok());
+    const auto again = client.streams("dQw4w9WgXcQ", 1080);  // the download of the video that plays
+    REQUIRE(again.ok());
+    CHECK(again.value().video == first.value().video);
+    CHECK(again.value().audio == first.value().audio);
+    CHECK(again.value().userAgent == first.value().userAgent);
+    CHECK(again.value().client == "VISIONOS");
+    const auto lower = client.streams("dQw4w9WgXcQ", 720);  // another quality: in the same reply
+    REQUIRE(lower.ok());
+    CHECK(lower.value().height == 720);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 1);
+    REQUIRE(client.streams("yD1EYj8xct0", 1080).ok());  // another video is asked
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 2);
+
+    // the address the console had has changed: the kept files answer no more, new ones are asked at once
+    yt.refuseMedia(137);
+    CHECK(client.streams("yD1EYj8xct0", 1080).ok());
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() > 2);
+}
+
+TEST_CASE("client: kept addresses are forgotten when told, when a file is refused, and when old") {
+    FakeYouTube yt;
+    yt.servePlayableMedia();
+    const auto withExpiry = [&yt](long seconds) {
+        std::string reply = yt.playerReply({18, 136, 137, 140});
+        const std::string expire = "?expire=" + std::to_string(std::time(nullptr) + seconds) + "&";
+        for (std::size_t mark = 0; (mark = reply.find('?', mark)) != std::string::npos; mark += expire.size()) {
+            reply.replace(mark, 1, expire);
+        }
+        return reply;
+    };
+    yt.setPlayer("VISIONOS", withExpiry(6 * 3600));
+    const auto http = testHttp();
+    Client client(http, at(yt), "fr", "FR");
+    auto now = std::chrono::steady_clock::now();
+    client.setClock([&now] { return now; });
+    REQUIRE(client.streams("dQw4w9WgXcQ", 1080).ok());
+    REQUIRE(client.streams("yD1EYj8xct0", 1080).ok());
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 2);
+    client.forgetStreams("dQw4w9WgXcQ");  // a file was refused: new addresses
+    REQUIRE(client.streams("dQw4w9WgXcQ", 1080).ok());
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 3);
+    yt.refuseMedia(136);  // kept, but the other quality's file is refused: asked again
+    CHECK(client.streams("dQw4w9WgXcQ", 720).ok());
+    std::size_t asked = yt.requestsTo("/youtubei/v1/player").size();
+    CHECK(asked > 3);
+    now += std::chrono::hours(4);  // old, whatever the console's clock says
+    REQUIRE(client.streams("yD1EYj8xct0", 1080).ok());
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == ++asked);
+
+    yt.setPlayer("VISIONOS", withExpiry(20 * 60));  // too close to its end: asked again
+    REQUIRE(client.streams("aaaaaaaaaaa", 1080).ok());
+    REQUIRE(client.streams("aaaaaaaaaaa", 1080).ok());
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == asked + 2);
+}
+
 TEST_CASE("client: a resting client that YouTube accepts again plays at once") {
     FakeYouTube yt;
     const auto http = testHttp();
@@ -264,6 +486,22 @@ TEST_CASE("client: HD streams refused with a visitor id kept for hours: a new id
     CHECK(yt.requestsTo("/sw.js_data").size() == 3);
     REQUIRE(client.streams("dQw4w9WgXcQ", 1080).ok());  // the new id did not help: none asked for a while
     CHECK(yt.requestsTo("/sw.js_data").size() == 3);
+}
+
+TEST_CASE("client: an expired visitor id does not rest the client that a new id brings back") {
+    FakeYouTube yt;
+    yt.setPlayer("VISIONOS", yt.playerReply({137, 140}));
+    const std::string gone = R"({"playabilityStatus":{"status":"ERROR","reason":"Vid\u00e9o non disponible"}})";
+    yt.setPlayer("IOS", gone);
+    yt.setPlayer("ANDROID", gone);
+    const auto http = testHttp();
+    const Client client(http, at(yt), "fr", "FR");
+    REQUIRE(client.streams("dQw4w9WgXcQ", 1080).ok());
+    yt.expireVisitor();  // VISIONOS's files refused, ANDROID_VR "not a robot"
+    const auto streams = client.streams("dQw4w9WgXcQ", 1080);
+    REQUIRE(streams.ok());
+    CHECK(streams.value().client == "VISIONOS");
+    CHECK(streams.value().height == 1080);
 }
 
 TEST_CASE("client: the 360p asked for is no setback: the visitor id is kept") {

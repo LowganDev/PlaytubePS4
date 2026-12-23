@@ -12,6 +12,11 @@ Generated, no third-party content.
 
       ffmpeg -f lavfi -i testsrc2=size=270x270:rate=25 -t 2 -c:v libx264 -pix_fmt yuv420p square.mp4
 
+- `long.mp4`: 16 s, 320x180, 15 fps, some 600 KB: a file longer than its first ranges (a stream cut on the way):
+
+      ffmpeg -f lavfi -i testsrc2=s=320x180:r=15:d=16 -f lavfi -i sine=f=330:d=16 -c:v libx264 -profile:v main \
+          -pix_fmt yuv420p -g 15 -b:v 300k -maxrate 300k -bufsize 150k -c:a aac -b:a 32k -movflags +faststart long.mp4
+
 - `one.vtt`: one WebVTT cue ("Bonjour", 0-3 s).
 - `tone.mp3`: 1.5 s stereo 440 Hz tone, the music tests' track:
 

@@ -399,10 +399,10 @@ TEST_CASE("a file whose address tells its size is read by bounded ranges; a refu
         const std::lock_guard<std::mutex> lock(mutex);
         asked.emplace_back(first, last);
         if (refuse || url != address || first < 0 || last >= static_cast<std::int64_t>(bytes.size()) || last < first) {
-            return false;
+            return player::RangeRead::Refused;
         }
         out = bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(last - first + 1));
-        return true;
+        return player::RangeRead::Done;
     };
     {
         Pump pump(false, options);
@@ -436,12 +436,18 @@ TEST_CASE("a file whose address tells its size is read by bounded ranges; a refu
         CHECK(asked.size() == before);
     }
     refuse = true;
+    {
+        const std::lock_guard<std::mutex> lock(mutex);
+        asked.clear();
+    }
     Pump refused(false, options);
     refused.engine->load(address, 0);
     CHECK(refused.until(5000, [&] { return refused.saw(player::EngineEvent::Error); }));
+    const std::lock_guard<std::mutex> lock(mutex);
+    CHECK(asked.size() == 1);  // a refusal is not asked again
 }
 
-TEST_CASE("a range that fails once is asked again, half as long, and the file plays") {
+TEST_CASE("a range the network loses is asked again, half as long, and the file plays") {
     const std::string bytes = fileBytes(kClip);
     const std::string address = "https://files.invalid/clip?itag=18&clen=" + std::to_string(bytes.size()) + "&dur=4";
     std::mutex mutex;
@@ -451,11 +457,11 @@ TEST_CASE("a range that fails once is asked again, half as long, and the file pl
                             const core::CancelToken&) {
         const std::lock_guard<std::mutex> lock(mutex);
         asked.emplace_back(first, last);
-        if (asked.size() == 1) {
-            return false;  // the first request of all is lost
+        if (asked.size() <= 3) {
+            return player::RangeRead::Failed;  // a cut of the connection: some 1.5 s
         }
         out = bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(last - first + 1));
-        return true;
+        return player::RangeRead::Done;
     };
     Pump pump(false, options);
     REQUIRE(pump.engine != nullptr);
@@ -466,4 +472,147 @@ TEST_CASE("a range that fails once is asked again, half as long, and the file pl
     REQUIRE(asked.size() >= 2);
     CHECK(asked[1].first == asked[0].first);
     CHECK(asked[1].second - asked[1].first < asked[0].second - asked[0].first);  // shorter the second time
+}
+
+TEST_CASE("a file the network stops giving: the end that follows is told as a cut, and it is not asked again at once") {
+    const std::string bytes = fileBytes(kClip);
+    const std::string address = "https://files.invalid/clip?itag=18&clen=" + std::to_string(bytes.size()) + "&dur=4";
+    std::atomic<int> failures{0};
+    const std::int64_t half = static_cast<std::int64_t>(bytes.size() / 2);
+    player::EngineOptions options;
+    options.rangeRetrySeconds = 0.2;
+    options.readRange = [&](const std::string&, std::int64_t first, std::int64_t last, std::string& out,
+                            const core::CancelToken&) {
+        if (last >= half && first > 0) {
+            ++failures;
+            return player::RangeRead::Failed;
+        }
+        out = bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(last - first + 1));
+        return player::RangeRead::Done;
+    };
+    Pump pump(false, options);
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(address, 0);
+    CHECK_FALSE(pump.engine->state().readFailed);
+    CHECK(pump.until(8000, [&] {
+        return pump.saw(player::EngineEvent::EndOfFile) || pump.saw(player::EngineEvent::Error);
+    }));
+    CHECK(pump.engine->state().readFailed);
+    CHECK(failures >= 2);  // asked again...
+    CHECK(failures <= 6);  // ...but not at each of mpv's reads
+}
+
+namespace {
+
+// The 16 s clip as the picture's file and as the separate sound's, whose bytes past `soundCut` answer as `sound` says.
+struct SeparateSound {
+    explicit SeparateSound(const std::string& clip = std::string(PLAYTUBE_TEST_FIXTURES) + "/media/long.mp4")
+        : bytes(fileBytes(clip)) {}
+    std::int64_t soundCut = 150000;
+    const std::string bytes;
+    const std::string size = "&clen=" + std::to_string(bytes.size());
+    const std::string picture = "https://files.invalid/picture?itag=137" + size;
+    const std::string audio = "https://files.invalid/sound?itag=140" + size;
+    std::atomic<int> cut{0};             // the sound's requests past the cut
+    std::atomic<std::int64_t> given{0};  // the sound came up to here
+
+    player::EngineOptions options(std::function<player::RangeRead(int)> sound) {
+        player::EngineOptions options;
+        options.rangeRetrySeconds = 0.2;
+        options.readRange = [this, sound](const std::string& url, std::int64_t first, std::int64_t last,
+                                          std::string& out, const core::CancelToken&) {
+            if (url == audio && last >= soundCut) {
+                const player::RangeRead answer = sound(++cut);
+                if (answer != player::RangeRead::Done) {
+                    return answer;
+                }
+            }
+            out = bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(last - first + 1));
+            if (url == audio) {
+                given = std::max<std::int64_t>(given, last + 1);
+            }
+            return player::RangeRead::Done;
+        };
+        return options;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("the separate sound's file fails for longer than a read is tried: asked until it comes") {
+    SeparateSound files;
+    Pump pump(false, files.options([](int request) {
+        return request <= 4 ? player::RangeRead::Failed : player::RangeRead::Done;  // some 3.5 s
+    }));
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(files.picture, 0, files.audio);
+    CHECK(pump.until(9000, [&] { return files.given == static_cast<std::int64_t>(files.bytes.size()); }));
+    CHECK_FALSE(pump.engine->state().soundEnded);
+    CHECK_FALSE(pump.engine->state().readFailed);
+    CHECK_FALSE(pump.saw(player::EngineEvent::Error));
+}
+
+TEST_CASE("the separate sound's file refused on the way: told once what was read of it has been played") {
+    SeparateSound files;
+    Pump pump(false, files.options([](int) { return player::RangeRead::Refused; }));
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(files.picture, 0, files.audio);
+    REQUIRE(pump.until(8000, [&] { return pump.engine->state().position > 1; }));
+    CHECK(files.cut == 1);  // refused already, and never asked again
+    CHECK_FALSE(pump.engine->state().soundEnded);
+    pump.engine->seekTo(0.5);  // still in what was read
+    pump.until(500, [&] { return pump.engine->state().soundEnded; });
+    CHECK_FALSE(pump.engine->state().soundEnded);
+    CHECK(pump.until(9000, [&] { return pump.engine->state().soundEnded; }));
+    CHECK(pump.engine->state().position > 2);
+    CHECK(pump.engine->state().position < 8);
+    CHECK_FALSE(pump.engine->state().readFailed);
+    CHECK(files.cut == 1);
+}
+
+TEST_CASE("the player closes at once while the separate sound is asked again") {
+    SeparateSound files;
+    Pump pump(false, files.options([](int) { return player::RangeRead::Failed; }));
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(files.picture, 0, files.audio);
+    CHECK(pump.until(9000, [&] { return files.cut >= 5; }));  // a 4 s wait begins
+    const auto started = std::chrono::steady_clock::now();
+    pump.engine.reset();
+    CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(1));
+}
+
+TEST_CASE("the separate sound never comes: the picture starts without it, and the sound is told as missing") {
+    SeparateSound files(kSquare);  // a picture without a sound of its own, as YouTube's
+    files.soundCut = 0;
+    Pump pump(false, files.options([](int) { return player::RangeRead::Failed; }));
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(files.picture, 0, files.audio);
+    CHECK(pump.until(8000, [&] { return pump.frame.serial > 0; }));
+    CHECK(pump.until(3000, [&] { return pump.engine->state().soundEnded; }));
+    CHECK(files.cut <= 6);  // tried a few times, no more
+}
+
+TEST_CASE("the separate sound stops coming at a jump: the picture goes on from there, not frozen for good") {
+    std::atomic<bool> jumped{false};
+    SeparateSound files;
+    bool waiting = false;
+    SUBCASE("the sound was still coming") {}
+    SUBCASE("the sound was already being asked again") { waiting = true; }
+    CAPTURE(waiting);
+    Pump pump(false, files.options([&jumped, waiting](int request) {
+        if (waiting || request > 1) {
+            return player::RangeRead::Failed;
+        }
+        for (int i = 0; i < 500 && !jumped; ++i) {  // on its way when the jump is made
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return player::RangeRead::Done;
+    }));
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(files.picture, 0, files.audio);
+    REQUIRE(pump.until(8000, [&] { return pump.engine->state().position > 0.5 && files.cut >= (waiting ? 3 : 1); }));
+    pump.engine->seekTo(12);
+    jumped = true;
+    CHECK(pump.until(8000, [&] { return pump.engine->state().position > 13; }));
+    CHECK(pump.engine->state().soundEnded);
 }

@@ -13,7 +13,7 @@ constexpr double kCutShortSeconds = 10;
 
 // The player was told the file ended at `position` of `duration`: true when that is a cut stream, to start again
 // from there, not the video's end. `lastCutAt`: where the previous cut was (negative: none yet). A second cut
-// without 5 s played since is taken for the end (a video whose length YouTube overstates must not loop).
+// within 5 s of it is taken for the end (a video whose length YouTube overstates must not loop).
 bool streamCutShort(double position, double duration, double lastCutAt);
 
 // Tells when the console put Playtube aside (the PS button, a game in front) and brought it back: while it is

@@ -195,6 +195,7 @@ void AppSession::setDownloadsFolder(const std::string& folder, std::function<voi
     downloads_->fetchImage = [this](const std::string& url, const core::CancelToken& cancel) {
         return fetchImage(url, cancel);
     };
+    downloads_->forgetStreams = [this](const std::string& videoId) { youtube().forgetStreams(videoId); };
     downloads_->start(
         [this](const std::string& videoId, const core::CancelToken& cancel) {
             // the settings and YouTube read on the downloads' thread: the quality and the Invidious address are

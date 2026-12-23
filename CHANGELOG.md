@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.1 (2026-12-23)
+
+### Improvements
+
+- Downloads are faster, above all when YouTube's server is far away: several parts come at once.
+- Fewer requests to YouTube: changing the quality, downloading the video that plays or opening it again no longer
+  asks for it again. During a block ("YouTube is blocking your connection"), Playtube also asks less.
+
+### Fixes
+
+- A video could stop every few seconds after a jump, above all in 1080p at 60 frames a second. Videos are now read
+  in small parts instead of one long request.
+- After a network cut, a video could stay frozen even once the network was back. It now goes on by itself, or an
+  error shows with Try again.
+- Playtube could close by itself when a video was left while it was loading with Pre-load on.
+- A video whose picture was cut on the way could be taken for finished, and the next one played.
+- During a block, trying again showed "YouTube did not answer" instead of saying that YouTube blocks the connection.
+
 ## 1.8.0 (2026-12-20)
 
 ### Features

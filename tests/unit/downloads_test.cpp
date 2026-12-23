@@ -2,12 +2,16 @@
 
 #include <stdlib.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "app/downloads.hpp"
 #include "net/http.hpp"
@@ -36,7 +40,9 @@ net::HttpConfig http() {
 
 std::string fileText(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    std::ostringstream out;
+    out << in.rdbuf();  // in large blocks: some files are tens of MiB
+    return out.str();
 }
 
 void writeText(const std::string& path, const std::string& text) {
@@ -56,6 +62,28 @@ youtube::Streams streamsOf(const test::FakeYouTube& yt, bool separateAudio = tru
     s.title = "Demo";
     s.durationSeconds = 4;
     return s;
+}
+
+constexpr long long kMiB = 1024 * 1024;
+
+// A range asked ("bytes=a-b"): its first and last byte; the last is -1 when the range was left open.
+std::pair<long long, long long> rangeOf(const std::string& header) {
+    const std::size_t dash = header.find('-');
+    if (header.rfind("bytes=", 0) != 0 || dash == std::string::npos) {
+        return {-1, -1};
+    }
+    const std::string end = header.substr(dash + 1);
+    return {std::stoll(header.substr(6, dash - 6)), end.empty() ? -1 : std::stoll(end)};
+}
+
+// The ranges asked, in file order.
+std::vector<std::pair<long long, long long>> rangesAsked(const test::FakeYouTube& yt, const std::string& path) {
+    std::vector<std::pair<long long, long long>> out;
+    for (const auto& request : yt.requestsTo(path)) {
+        out.push_back(rangeOf(request.range));
+    }
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 }  // namespace
@@ -128,6 +156,237 @@ TEST_CASE("a cancelled download keeps its part") {
     CHECK(std::filesystem::exists(dir.path + "/v.mp4.part"));
 }
 
+TEST_CASE("a larger file is read several ranges at once, each request bounded, and comes out whole") {
+    test::FakeYouTube yt;
+    const long long size = 6 * kMiB + 12345;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size), 1);
+    const net::HttpClient client(http());
+    Dir dir;
+    const std::string path = dir.path + "/v.mp4";
+    long long last = 0;
+    bool backwards = false;
+    const auto done = app::downloadByRanges(client, yt.baseUrl() + "/media/137", "test-agent", path, size,
+                                            [&](long long have) {
+                                                backwards = backwards || have < last;
+                                                last = have;
+                                            },
+                                            {});
+    REQUIRE(done.ok());
+    CHECK(done.value() == size);
+    CHECK(fileText(path) == test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size)));
+    CHECK_FALSE(std::filesystem::exists(path + ".part"));
+    CHECK(last == size);
+    CHECK_FALSE(backwards);
+    CHECK(yt.maxMediaInFlight() > 1);  // several requests were answered at the same time
+    const auto asked = yt.requestsTo("/media/137");
+    REQUIRE(asked.size() > 4);
+    CHECK(asked.front().range == "bytes=0-262143");  // the first range alone, as before
+    for (const auto& request : asked) {
+        CHECK(request.userAgent == "test-agent");
+    }
+    // every byte asked once, every range bounded
+    long long next = 0;
+    for (const auto& [first, end] : rangesAsked(yt, "/media/137")) {
+        CHECK(first == next);
+        CHECK(end >= first);
+        CHECK(end - first + 1 <= 8 * kMiB);
+        next = end + 1;
+    }
+    CHECK(next == size);
+}
+
+TEST_CASE("never more than four ranges are asked at once, none longer than 8 MiB") {
+    test::FakeYouTube yt;
+    const long long size = 40 * kMiB;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size), 1);
+    const net::HttpClient client(http());
+    Dir dir;
+    const auto done =
+        app::downloadByRanges(client, yt.baseUrl() + "/media/137", "a", dir.path + "/v.mp4", size, {}, {});
+    REQUIRE(done.ok());
+    CHECK(fileText(dir.path + "/v.mp4") == test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size)));
+    CHECK(yt.maxMediaInFlight() <= 4);
+    CHECK(yt.maxMediaInFlight() > 1);
+    const auto ranges = rangesAsked(yt, "/media/137");
+    CHECK(ranges.size() > 8);
+    for (const auto& [first, end] : ranges) {
+        CHECK(end >= first);
+        CHECK(end - first + 1 <= 8 * kMiB);
+    }
+}
+
+TEST_CASE("several ranges at once go on from what the part already holds") {
+    test::FakeYouTube yt;
+    const long long size = 3 * kMiB + 7;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size), 1);
+    const std::string source = test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size));
+    const net::HttpClient client(http());
+    Dir dir;
+    const std::string path = dir.path + "/v.mp4";
+    writeText(path + ".part", source.substr(0, 300000));  // a download stopped earlier
+    const auto done = app::downloadByRanges(client, yt.baseUrl() + "/media/137", "a", path, size, {}, {});
+    REQUIRE(done.ok());
+    CHECK(fileText(path) == source);
+    const auto asked = yt.requestsTo("/media/137");
+    REQUIRE_FALSE(asked.empty());
+    CHECK(asked.front().range == "bytes=300000-562143");  // a first range from the part's end
+    CHECK(rangesAsked(yt, "/media/137").front().first == 300000);  // nothing before it asked again
+    CHECK(yt.maxMediaInFlight() > 1);
+}
+
+TEST_CASE("a range refused in the middle stops them all: the part keeps only the start that came whole") {
+    test::FakeYouTube yt;
+    const long long size = 6 * kMiB;
+    const long long refused = 3 * kMiB + 100;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size), 1);
+    // answered late: the ranges before it come whole, those after it come first and wait
+    yt.refuseRangeAt(refused, 403, 500);
+    const std::string source = test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size));
+    const net::HttpClient client(http());
+    Dir dir;
+    const std::string path = dir.path + "/v.mp4";
+    const auto done = app::downloadByRanges(client, yt.baseUrl() + "/media/137", "a", path, size, {}, {});
+    REQUIRE_FALSE(done.ok());
+    CHECK(done.error().kind == core::ErrorKind::Blocked);
+    CHECK_FALSE(std::filesystem::exists(path));
+    long long refusedFirst = -1;
+    int refusals = 0;
+    bool later = false;
+    for (const auto& [first, end] : rangesAsked(yt, "/media/137")) {
+        if (first <= refused && refused <= end) {
+            refusedFirst = refusedFirst < 0 ? first : refusedFirst;
+            ++refusals;
+        }
+        later = later || first > refused;
+    }
+    REQUIRE(refusedFirst >= 0);
+    CHECK(refusals == 1);  // refused: not asked again
+    CHECK(later);          // ranges past it were asked meanwhile
+    // the part keeps exactly the bytes before the refused range: all of them, and nothing past the first missing one
+    const std::string part = fileText(path + ".part");
+    CHECK(static_cast<long long>(part.size()) == refusedFirst);
+    CHECK(part == source.substr(0, static_cast<std::size_t>(refusedFirst)));
+}
+
+TEST_CASE("cancelled just as a range is refused: the result is Cancelled (a pause), not Blocked") {
+    test::FakeYouTube yt;
+    const long long size = 6 * kMiB;
+    const long long refused = 3 * kMiB + 100;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size), 1);
+    yt.refuseRangeAt(refused, 403, 300);
+    core::CancelToken cancel;
+    yt.onRefusal([cancel] { cancel.cancel(); });  // the user pauses as the refusal goes out
+    const std::string source = test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size));
+    const net::HttpClient client(http());
+    Dir dir;
+    const std::string path = dir.path + "/v.mp4";
+    const auto done = app::downloadByRanges(client, yt.baseUrl() + "/media/137", "a", path, size, {}, cancel);
+    REQUIRE_FALSE(done.ok());
+    CHECK(done.error().kind == core::ErrorKind::Cancelled);
+    const std::string part = fileText(path + ".part");
+    CHECK(static_cast<long long>(part.size()) <= refused);
+    CHECK(part == source.substr(0, part.size()));
+}
+
+TEST_CASE("at most 4 ranges of 8 MiB are claimed and not yet written, even while the first one is held back") {
+    test::FakeYouTube yt;
+    const long long size = 100 * kMiB;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size));
+    yt.holdRangeAt(40 * kMiB, 500);  // the ranges after it come whole and wait, then it comes all at once
+    const net::HttpClient client(http());
+    Dir dir;
+    const std::string path = dir.path + "/v.mp4";
+    // roomFor is asked before each range is claimed, one call at a time; `progress` reports what was written
+    std::atomic<long long> written{0};
+    long long claimed = 0;
+    long long most = 0;
+    const auto done = app::downloadByRanges(
+        client, yt.baseUrl() + "/media/137", "a", path, size, [&written](long long have) { written = have; }, {},
+        [&](long long length) {
+            claimed += length;
+            most = std::max(most, claimed - written.load());  // what is reported lags: never less than the truth
+            return true;
+        });
+    REQUIRE(done.ok());
+    CHECK(fileText(path) == test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size)));
+    CHECK(most <= 4 * 8 * kMiB);
+    CHECK(most > 3 * 8 * kMiB);  // the held range did make the others wait
+}
+
+TEST_CASE("cancelled while several ranges are on their way: they all stop, the part is a correct start") {
+    test::FakeYouTube yt;
+    const long long size = 8 * kMiB;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size), 2);
+    const std::string source = test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size));
+    const net::HttpClient client(http());
+    Dir dir;
+    const std::string path = dir.path + "/v.mp4";
+    core::CancelToken cancel;
+    const auto done = app::downloadByRanges(client, yt.baseUrl() + "/media/137", "a", path, size,
+                                            [&cancel](long long have) {
+                                                if (have >= kMiB) {
+                                                    cancel.cancel();
+                                                }
+                                            },
+                                            cancel);
+    REQUIRE_FALSE(done.ok());
+    CHECK(done.error().kind == core::ErrorKind::Cancelled);
+    CHECK(yt.maxMediaInFlight() > 1);
+    const std::string part = fileText(path + ".part");
+    CHECK(static_cast<long long>(part.size()) >= kMiB);
+    CHECK(static_cast<long long>(part.size()) < size);
+    CHECK(part == source.substr(0, part.size()));
+    // returned: nothing goes on behind it (no request, no byte written)
+    const std::size_t asked = yt.requestsTo("/media/137").size();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(yt.requestsTo("/media/137").size() == asked);
+    CHECK(fileText(path + ".part") == part);
+}
+
+TEST_CASE("a server that answers the first range with the whole file: that answer is the file") {
+    test::FakeYouTube yt;
+    const long long size = kMiB + 3;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size));
+    yt.ignoreRanges();
+    const net::HttpClient client(http());
+    Dir dir;
+    const auto done =
+        app::downloadByRanges(client, yt.baseUrl() + "/media/137", "a", dir.path + "/v.mp4", size, {}, {});
+    REQUIRE(done.ok());
+    CHECK(fileText(dir.path + "/v.mp4") == test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size)));
+    const auto asked = yt.requestsTo("/media/137");
+    REQUIRE(asked.size() == 1);
+    CHECK(asked.front().range == "bytes=0-262143");
+}
+
+TEST_CASE("a range cut on its way is asked again from where it stopped, half as long; the file comes whole") {
+    test::FakeYouTube yt;
+    const long long size = 6 * kMiB;
+    const long long cut = 2 * kMiB + 12345;
+    yt.serveGeneratedMedia(static_cast<std::size_t>(size), 1);
+    yt.cutRangeAt(cut);
+    const net::HttpClient client(http());
+    Dir dir;
+    const auto done =
+        app::downloadByRanges(client, yt.baseUrl() + "/media/137", "a", dir.path + "/v.mp4", size, {}, {});
+    REQUIRE(done.ok());
+    CHECK(fileText(dir.path + "/v.mp4") == test::FakeYouTube::generatedMedia(static_cast<std::size_t>(size)));
+    std::pair<long long, long long> lost{-1, -1};
+    std::pair<long long, long long> again{-1, -1};
+    for (const auto& request : yt.requestsTo("/media/137")) {
+        const auto range = rangeOf(request.range);
+        if (lost.first < 0 && range.first <= cut && cut <= range.second) {
+            lost = range;
+        } else if (range.first == cut) {
+            again = range;
+        }
+    }
+    REQUIRE(lost.first >= 0);
+    REQUIRE(again.first == cut);  // the rest asked from the first byte that did not come
+    CHECK(again.second <= lost.second);
+    CHECK(again.second - again.first + 1 <= std::max(256 * 1024LL, (lost.second - lost.first + 1) / 2));
+}
+
 TEST_CASE("downloads: a video's picture and sound files, its thumbnail, kept in the list across a restart") {
     test::FakeYouTube yt;
     yt.servePlayableMedia();
@@ -182,6 +441,32 @@ TEST_CASE("downloads: a video's picture and sound files, its thumbnail, kept in 
     CHECK(again.list().empty());
     CHECK_FALSE(std::filesystem::exists(folder + "/dQw4w9WgXcQ"));
     CHECK(app::Downloads(folder).list().empty());
+}
+
+TEST_CASE("downloads: a file that fails has its addresses forgotten, whatever the failure") {
+    test::FakeYouTube yt;
+    yt.servePlayableMedia();
+    const net::HttpClient client(http());
+    Dir dir;
+    app::Downloads downloads(dir.path + "/downloads");
+    std::vector<std::string> forgotten;
+    downloads.forgetStreams = [&forgotten](const std::string& id) { forgotten.push_back(id); };
+    downloads.start([&](const std::string& id, const core::CancelToken&) -> core::Result<youtube::Streams> {
+        youtube::Streams s = streamsOf(yt, false);
+        if (id == "aaaaaaaaaaa") {
+            s.video = yt.baseUrl() + "/nowhere/137?clen=165305&itag=137";  // 404
+        }
+        return s;
+    }, client, true);
+    app::Download d;
+    d.videoId = "aaaaaaaaaaa";
+    REQUIRE(downloads.add(d));
+    CHECK(downloads.find("aaaaaaaaaaa")->state == app::DownloadState::Failed);
+    CHECK(forgotten == std::vector<std::string>{"aaaaaaaaaaa"});
+    d.videoId = "bbbbbbbbbbb";
+    REQUIRE(downloads.add(d));
+    CHECK(downloads.find("bbbbbbbbbbb")->state == app::DownloadState::Done);
+    CHECK(forgotten.size() == 1);
 }
 
 TEST_CASE("downloads: one muxed file; a live is not a file; a refused address is asked for again once") {
