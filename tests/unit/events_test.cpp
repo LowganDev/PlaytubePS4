@@ -66,6 +66,23 @@ TEST_CASE("controller buttons map to actions") {
     CHECK_FALSE(t.translate(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_GUIDE)).has_value());
 }
 
+// the console's driver gives the touchpad click as the button that SDL calls Back
+TEST_CASE("the touchpad click is the touchpad, as the pad button and as Back") {
+    EventTranslator t;
+    for (const auto pad : {SDL_CONTROLLER_BUTTON_TOUCHPAD, SDL_CONTROLLER_BUTTON_BACK}) {
+        const auto b = static_cast<Uint8>(pad);
+        CAPTURE(static_cast<int>(b));
+        const auto down = t.translate(button(SDL_CONTROLLERBUTTONDOWN, b));
+        REQUIRE(down.has_value());
+        CHECK(down->type == Event::Type::ActionDown);
+        CHECK(down->action == Action::Touchpad);
+        const auto up = t.translate(button(SDL_CONTROLLERBUTTONUP, b));
+        REQUIRE(up.has_value());
+        CHECK(up->type == Event::Type::ActionUp);
+        CHECK(up->action == Action::Touchpad);
+    }
+}
+
 TEST_CASE("triggers press once past the threshold and release below it") {
     EventTranslator t;
     auto pressed = t.translate(axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 20000));

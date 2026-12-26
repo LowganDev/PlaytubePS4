@@ -13,7 +13,7 @@ body:
     attributes:
       label: Playtube version
       description: Settings > About > Version
-      placeholder: "1.8.1"
+      placeholder: "1.9.0"
     validations:
       required: true
   - type: textarea

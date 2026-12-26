@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -14,6 +15,7 @@
 #include "support/files.hpp"
 #include "support/shell_harness.hpp"
 #include "ui/icon_button.hpp"
+#include "ui/list.hpp"
 
 using namespace playtube;
 using namespace playtube::test;
@@ -42,6 +44,14 @@ ui::IconButton* iconNamed(Shell& shell, const std::string& start) {
     return nullptr;
 }
 
+// the downloads' pictures from the fake: the app asks YouTube's own address for them
+void servePictures(Shell& shell) {
+    shell.session.downloads().fetchImage = [&shell](const std::string& url, const core::CancelToken& cancel) {
+        const std::string path = url.substr(url.find('/', std::string("https://").size()));
+        return shell.session.fetchImage(shell.youtube.baseUrl() + "/img" + path, cancel);
+    };
+}
+
 }  // namespace
 
 TEST_CASE("downloads: Download in the player keeps the video, the tab lists it, and it plays from its files") {
@@ -49,6 +59,7 @@ TEST_CASE("downloads: Download in the player keeps the video, the tab lists it, 
     shell.youtube.servePlayableMedia();
     shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
     shell.session.setDownloadsFolder(shell.dir.path + "/downloads");
+    servePictures(shell);
     shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
     app::openVideo(shell.session, "dQw4w9WgXcQ");
     shell.frames(10);
@@ -65,6 +76,7 @@ TEST_CASE("downloads: Download in the player keeps the video, the tab lists it, 
     CHECK(d->state == app::DownloadState::Done);
     CHECK(d->title == "Demo");
     CHECK(d->separateAudio);
+    CHECK(d->hasThumbnail);
     CHECK(icon->label() == "Downloaded");
     CHECK(icon->icon() == ui::Icon::DownloadDone);
     shell.press(Action::Confirm);  // again: said, not downloaded twice
@@ -148,6 +160,7 @@ TEST_CASE("downloads: the tab tells what the downloads take and what is free on 
     shell.youtube.servePlayableMedia();
     shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
     shell.session.setDownloadsFolder(shell.dir.path + "/downloads");
+    servePictures(shell);
     shell.session.downloads().freeSpace = [] { return 85LL * 1024 * 1024 * 1024; };
     shell.application->replace(app::makeTab(shell.session, app::Tab::Downloads));
     shell.frames(10);
@@ -546,6 +559,7 @@ TEST_CASE("downloads: a group with nothing finished has no Play all, until one f
     CHECK(findPressable(shell.application->root(), "Play all") == nullptr);
     shell.youtube.servePlayableMedia();
     shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    servePictures(shell);
     shell.session.downloads().resume("aaaaaaaaaaa");  // test mode: it runs to its end
     shell.frames(40);
     CHECK(findPressable(shell.application->root(), "Play all") != nullptr);
@@ -593,4 +607,142 @@ TEST_CASE("downloads: Play all going away with the focus on it leaves the focus 
     CHECK(focused != play);
     CHECK(focused->visible);
     CHECK(dynamic_cast<app::VideoCard*>(focused) != nullptr);
+}
+
+namespace {
+
+// a group "Mix" of four finished videos (the page lists Four, Three, Two, One), opened
+void openMix(Shell& shell) {
+    const std::string folder = shell.dir.path + "/downloads";
+    std::filesystem::create_directories(folder);
+    std::ofstream list(folder + "/downloads.json");
+    list << R"({"version":1,"downloads":[)";
+    const std::string clip = readFixture("media/clip.mp4");
+    const char* titles[] = {"Mix One", "Mix Two", "Mix Three", "Mix Four"};
+    for (int i = 0; i < 4; ++i) {
+        const std::string id(11, static_cast<char>('a' + i));
+        list << (i > 0 ? "," : "") << R"({"id":")" << id << R"(","title":")" << titles[i]
+             << R"(","channel":"Cine","state":"done","bytes":1048576,"added":)" << i + 1 << R"(,"group":"Mix"})";
+        std::filesystem::create_directories(folder + "/" + id);
+        std::ofstream(folder + "/" + id + "/video.mp4", std::ios::binary) << clip;
+    }
+    list << "]}";
+    list.close();
+    shell.session.setDownloadsFolder(folder);
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Downloads));
+    shell.frames(10);
+    REQUIRE(focusCard(shell, "Mix") != nullptr);
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    REQUIRE(shows(*shell.application, "Group: Mix"));
+}
+
+ui::Button* buttonNamed(Shell& shell, const std::string& text) {
+    return dynamic_cast<ui::Button*>(findPressable(shell.application->root(), text));
+}
+
+std::vector<youtube::Video> numbered(int count) {
+    std::vector<youtube::Video> videos(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        videos[static_cast<std::size_t>(i)].id = std::to_string(i);
+    }
+    return videos;
+}
+
+std::vector<std::string> idsOf(const std::vector<youtube::Video>& videos) {
+    std::vector<std::string> ids;
+    for (const youtube::Video& video : videos) {
+        ids.push_back(video.id);
+    }
+    return ids;
+}
+
+}  // namespace
+
+TEST_CASE("shuffle: the same videos in another order, none lost or doubled, the order the generator's") {
+    std::mt19937 random(7);
+    std::mt19937 same(7);
+    const std::vector<std::string> mixed = idsOf(app::shuffled(numbered(20), random));
+    CHECK(mixed == idsOf(app::shuffled(numbered(20), same)));
+    CHECK(mixed != idsOf(numbered(20)));
+    const std::vector<std::string> given = idsOf(numbered(20));
+    CHECK(std::is_permutation(mixed.begin(), mixed.end(), given.begin(), given.end()));
+    CHECK(app::shuffled({}, random).empty());
+}
+
+TEST_CASE("downloads: a group's Shuffle plays its finished videos in a mixed order") {
+    Shell shell;
+    openMix(shell);
+    std::vector<youtube::Video> listed = numbered(4);
+    const char* titles[] = {"Mix Four", "Mix Three", "Mix Two", "Mix One"};
+    for (std::size_t i = 0; i < 4; ++i) {
+        listed[i].id = titles[i];
+    }
+    shell.session.random.seed(3);
+    std::mt19937 copy = shell.session.random;
+    const std::vector<std::string> expected = idsOf(app::shuffled(listed, copy));
+    REQUIRE(expected != idsOf(listed));
+    ui::Screen* page = shell.application->top();
+    pressAnywhere(shell, "Shuffle");
+    shell.frames(10);
+    REQUIRE(shell.application->top() != page);
+    REQUIRE(picture(shell));
+    CHECK(shows(*shell.application, expected[0]));
+    for (int i = 0; i < 3; ++i) {  // the timeline, the row, then the cards of what plays next
+        shell.press(Action::Down);
+        shell.frames(3);
+    }
+    std::vector<ui::VirtualList*> lists;
+    findViews<ui::VirtualList>(*shell.application->top(), lists);
+    std::vector<std::string> next;  // the row of cards under the player's icons
+    for (ui::VirtualList* list : lists) {
+        if (auto* source = dynamic_cast<app::VideosSource*>(list->source())) {
+            for (const youtube::Video& video : source->videos()) {
+                next.push_back(video.title);
+            }
+        }
+    }
+    REQUIRE(next.size() >= 3);  // the rest of the list first, then what YouTube relates to the video
+    next.resize(3);
+    CHECK(next == std::vector<std::string>(expected.begin() + 1, expected.end()));
+}
+
+TEST_CASE("downloads: Play all and Shuffle take the accent only with the focus, side by side over the videos") {
+    Shell shell;
+    openMix(shell);
+    ui::Button* play = buttonNamed(shell, "Play all");
+    ui::Button* shuffle = buttonNamed(shell, "Shuffle");
+    REQUIRE(play != nullptr);
+    REQUIRE(shuffle != nullptr);
+    const auto plain = [](const ui::Button* b) { return sameColor(b->background, ui::theme().control); };
+    CHECK(dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr);  // the videos first
+    CHECK(plain(play));
+    CHECK(plain(shuffle));
+    shell.press(Action::Up);
+    CHECK(shell.application->focus().focused() == play);
+    CHECK(sameColor(play->background, ui::theme().controlFocused));
+    shell.press(Action::Right);
+    CHECK(shell.application->focus().focused() == shuffle);
+    CHECK(plain(play));
+    CHECK(sameColor(shuffle->background, ui::theme().controlFocused));
+    for (int i = 0; i < 4; ++i) {  // the list changes as a download reports
+        REQUIRE(shell.session.downloads().setGroup("aaaaaaaaaaa", i % 2 == 0 ? "Other" : "Mix"));
+        shell.frames(40);
+        CHECK(shell.application->focus().focused() == shuffle);
+    }
+}
+
+TEST_CASE("downloads: Shuffle needs two finished videos; going away with the focus, the videos take it") {
+    Shell shell;
+    openMix(shell);
+    ui::Button* shuffle = buttonNamed(shell, "Shuffle");
+    REQUIRE(shuffle != nullptr);
+    REQUIRE(shell.application->focus().focus(shuffle));
+    for (const char* id : {"aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"}) {
+        shell.session.downloads().remove(id);
+    }
+    shell.frames(40);
+    CHECK_FALSE(shuffle->visible);
+    CHECK(buttonNamed(shell, "Play all") != nullptr);  // one is enough for it
+    CHECK(dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr);
 }

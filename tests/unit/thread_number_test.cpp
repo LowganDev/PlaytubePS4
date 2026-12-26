@@ -30,6 +30,6 @@ TEST_CASE("each thread has its own number, the same all its life (libc++abi's th
 }
 
 TEST_CASE("two threads initializing the same static: the second waits for the first, nothing aborts") {
-    // the case libc++abi took for a recursive initialization on the PS4 (issues #14 and #19)
+    // the case libc++abi took for a recursive initialization on the PS4
     CHECK(core::raceOnSlowStatic(std::chrono::milliseconds(60), std::chrono::milliseconds(15)) == 2);
 }

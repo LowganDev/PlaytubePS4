@@ -38,6 +38,7 @@ enum class Icon {
     SkipForward,  // a triangle and a bar (SponsorBlock: a segment skipped)
     Person,       // head and shoulders
     Info,         // an i in a circle
+    Grid,         // four squares (everything of a row on one page)
 };
 
 // Draws `icon` (a 24-unit line icon) scaled into a `size` square at the current origin, its lines `strokePx` wide.

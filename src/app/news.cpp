@@ -128,9 +128,20 @@ void NewsTracker::opened(const std::string& videoId) {
 }
 
 void NewsTracker::channelOpened(const std::string& channelId, const std::string& channelName) {
+    seenForChannels([&](const youtube::Video& v) { return sameChannel(v, channelId, channelName); });
+}
+
+void NewsTracker::markChannelsSeen() {
+    seenForChannels([](const youtube::Video&) { return true; });
+}
+
+void NewsTracker::seenForChannels(const std::function<bool(const youtube::Video&)>& which) {
+    if (feed_.empty()) {  // nothing noted yet: a 1.7 profile's first feed is still to adopt
+        return;
+    }
     std::vector<std::string> seen;
     for (const youtube::Video& v : feed_) {
-        if (!v.id.empty() && sameChannel(v, channelId, channelName) && !contains(seen, v.id)) {
+        if (!v.id.empty() && which(v) && !contains(seen, v.id)) {
             seen.push_back(v.id);
         }
     }
@@ -140,11 +151,8 @@ void NewsTracker::channelOpened(const std::string& channelId, const std::string&
         }
     }
     seen.resize(std::min(seen.size(), kMaxSeen));
-    if (feed_.empty()) {  // nothing noted yet: a 1.7 profile's first feed is still to adopt
-        return;
-    }
     channelSeen_ = std::move(seen);
-    channelsPending_ = false;  // an opened channel is a choice: no more adopting
+    channelsPending_ = false;  // a choice was made: no more adopting
     ++generation_;
     save();
 }

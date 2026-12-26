@@ -91,7 +91,8 @@ bool FocusManager::focus(View* view) {
 }
 
 bool FocusManager::move(Direction direction) {
-    if (focused_ == nullptr) {
+    // nothing focused in the scope (a page with nothing to focus, over another): the arrows stay out of the page below
+    if (focused_ == nullptr || (scope_ != nullptr && !scope_->containsPointer(focused_))) {
         return scope_ != nullptr && focus(scope_);
     }
     for (View* ancestor = focused_; ancestor != nullptr; ancestor = ancestor->parent()) {
@@ -166,7 +167,9 @@ void FocusManager::forget(View* view) {
 
 std::vector<const ActionBinding*> FocusManager::actionChain() const {
     std::vector<View*> path;
-    for (View* view = focused_; view != nullptr; view = view->parent()) {
+    // with nothing focused in the scope (a page empty or still loading), its own bindings and no others
+    View* from = scope_ != nullptr && !scope_->containsPointer(focused_) ? scope_ : focused_;
+    for (View* view = from; view != nullptr; view = view->parent()) {
         path.push_back(view);
         if (view == scope_) {
             break;

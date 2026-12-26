@@ -40,7 +40,7 @@ std::size_t channelsAsked(Shell& shell) { return browsesFor(shell, "FEchannels")
 // the round channels the Subscriptions tab shows
 std::size_t rounds(Shell& shell) {
     ui::View* row = anyNamed(*shell.application->top(), "channels row");
-    return row != nullptr && row->visible ? row->children().size() : 0;
+    return row != nullptr && row->visible ? row->children().size() - 1 : 0;  // without the round All
 }
 
 int newDots(ui::View& view) {

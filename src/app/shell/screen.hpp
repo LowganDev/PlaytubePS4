@@ -12,10 +12,17 @@ namespace playtube::app {
 // Shell screens start network jobs with run(): on the worker pool, result on the main thread, dropped when the
 // screen is destroyed (cancel token). In test mode jobs run inline. A `done` callback may replace or pop the
 // screen: nothing touches the screen after it.
+//
+// The touchpad opens the search and its keyboard from every screen, unless the screen calls noSearchShortcut().
 class ShellScreen : public ui::Screen {
 public:
-    explicit ShellScreen(AppSession& session) : session_(session) {}
+    explicit ShellScreen(AppSession& session);
     ~ShellScreen() override { token_.cancel(); }
+
+    // leaving for the search would lose what this screen is doing
+    void noSearchShortcut() { searchShortcut_ = false; }
+    // The keyboard over the search field: the Search tab opens first; the Search screen uses its own field.
+    virtual void searchKeyboard();
 
     AppSession& session() { return session_; }
     // Cancelled when the screen goes away: pass it to network calls so they stop early.
@@ -111,6 +118,11 @@ protected:
     AppSession& session_;
     core::CancelToken token_;
     ui::View* start_ = nullptr;
+
+private:
+    // not while an update downloads: the Settings page that asked for it would go, and the download with it
+    bool searchAllowed() const { return searchShortcut_ && !session_.updateProgress.downloading; }
+    bool searchShortcut_ = true;
 };
 
 }  // namespace playtube::app

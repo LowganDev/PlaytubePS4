@@ -54,8 +54,8 @@ public:
     // Generated media: the first request whose range holds byte `offset` sends the bytes before it, then its
     // connection closes (a connection lost on the way).
     void cutRangeAt(long long offset);
-    // Generated media: the first request whose range holds byte `offset` waits `delayMs` before it answers.
-    void holdRangeAt(long long offset, int delayMs);
+    // The first request whose range holds byte `offset` waits `delayMs` before it answers (`itag`: of that file only).
+    void holdRangeAt(long long offset, int delayMs, int itag = 0);
     void ignoreRanges();           // generated media: every request answers 200 with the whole file
     int maxMediaInFlight() const;  // generated media: the most requests answered at the same time
     // The visitor id given last goes stale, as YouTube's do after hours: with it, VISIONOS's files answer 403 and
@@ -77,6 +77,8 @@ public:
     void holdFeeds(bool hold);
     // The video page (WEB next) gets these chapters: (start in ms, title) pairs.
     void setChapters(std::vector<std::pair<int, std::string>> chapters);
+    // Every playlist answers these TV tiles: `page`, then `next` for its continuation (signed out).
+    void setPlaylist(std::string page, std::string next = {});
     // The signed-in video state (TV next) without its like count, as YouTube sometimes answers.
     void hideLikeCount();
     // README screenshots: the signed-in home's feeds from `dir` (recommended.json, subscriptions.json: TV tiles)
@@ -88,12 +90,12 @@ public:
 private:
     void record(const httplib::Request& req);
     void answerGenerated(const httplib::Request& req, httplib::Response& res);  // /media/* of generated media
+    int takeHold(int itag, long long first, long long last);  // holdRangeAt's delay for this range, used up
     std::string servedHere(std::string reply) const;  // pictures of the reply fetched from this server
     bool failed(const std::string& path, httplib::Response& res);
     std::string showcaseFeed(const std::string& browseId) const;  // "" outside the showcase
     static std::string visitorId(int n);  // the id the n-th /sw.js_data gives (the fixture's first)
 
-    FakeServer server_{TlsMode::CaSigned};
     mutable std::mutex mutex_;
     std::vector<Request> requests_;
     std::string showcase_;
@@ -109,7 +111,7 @@ private:
     std::map<long long, std::pair<int, int>> refusedAt_;  // byte -> status, delay
     std::function<void()> onRefusal_;
     std::set<long long> cutAt_;
-    std::map<long long, int> heldAt_;  // byte -> delay
+    std::map<long long, std::pair<int, int>> heldAt_;  // byte -> delay, itag (0: any)
     bool ignoreRanges_ = false;
     int mediaInFlight_ = 0;
     int maxMediaInFlight_ = 0;
@@ -122,12 +124,15 @@ private:
     int playerDelayMs_ = 0;
     std::vector<std::pair<int, std::string>> chapters_;
     bool likeCountHidden_ = false;
+    std::string playlistPage_;  // "": the fixture
+    std::string playlistNext_;
     std::string releaseVersion_;
     std::string releasePackage_;
     std::string releaseNotes_;
     bool holdPackage_ = false;
     bool holdFeeds_ = false;
     std::condition_variable packageReleased_;
+    FakeServer server_{TlsMode::CaSigned};  // the last: it stops first, once its late answers have used the others
 };
 
 }  // namespace playtube::test

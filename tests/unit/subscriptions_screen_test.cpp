@@ -21,7 +21,7 @@ void open(Shell& shell, app::Tab tab) {
 
 ui::View* channelsRow(Shell& shell) { return anyNamed(*shell.application->top(), "channels row"); }
 
-// the names of the row's channels, left to right (each round's last text is its name)
+// the names of the row's channels, left to right (each round's last text is its name), after the round All
 std::vector<std::string> rowNames(Shell& shell) {
     std::vector<std::pair<float, std::string>> rounds;
     if (ui::View* row = channelsRow(shell)) {
@@ -37,6 +37,10 @@ std::vector<std::string> rowNames(Shell& shell) {
     std::vector<std::string> names;
     for (const auto& round : rounds) {
         names.push_back(round.second);
+    }
+    if (!names.empty()) {
+        CHECK(names.front() == "All");
+        names.erase(names.begin());
     }
     return names;
 }
@@ -91,6 +95,7 @@ TEST_CASE("subscriptions: the channels' row above the videos, newest first, sign
     CHECK(row->absoluteFrame().y < card->absoluteFrame().y);
     // ✕ on a round opens the channel's page
     REQUIRE(shell.application->focus().focus(row));
+    shell.press(Action::Right);  // past the round All
     const std::size_t before = shell.youtube.requestsTo("/youtubei/v1/browse").size();
     shell.press(Action::Confirm);
     shell.frames(10);
@@ -117,9 +122,11 @@ TEST_CASE("subscriptions: signed out, the followed channels' row replaces the ch
     ui::View* row = channelsRow(shell);
     REQUIRE(row != nullptr);
     REQUIRE(shell.application->focus().focus(row));
+    shell.press(Action::Right);  // past the round All
     shell.press(Action::Confirm);
     shell.frames(10);
     CHECK(shell.application->depth() == 2);
+    CHECK_FALSE(shell.youtube.requestsTo("/youtubei/v1/browse").empty());
 }
 
 TEST_CASE("subscriptions: signed out, a feed that fails still shows the followed channels' row") {
@@ -145,7 +152,7 @@ TEST_CASE("subscriptions: the focus starts on the videos; Up reaches the channel
     REQUIRE(row->isAncestorOf(focused()));
     std::vector<std::string> all;
     texts(*focused(), all);
-    CHECK(all.back() == "Cha\xC3\xAEne 2");  // the row's first channel
+    CHECK(all.back() == "All");  // the row's first round
     shell.press(Action::Right);
     ui::View* round = focused();
     CHECK(row->isAncestorOf(round));

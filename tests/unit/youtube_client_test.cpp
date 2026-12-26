@@ -577,6 +577,18 @@ TEST_CASE("client: signed-in feeds through the TV client with the token; an expi
     CHECK(expired.error().kind == core::ErrorKind::Unauthorized);
 }
 
+TEST_CASE("client: the pictures of the account's channels are the fake's own (their addresses come without https)") {
+    FakeYouTube yt;
+    const auto http = testHttp();
+    const Client client(http, at(yt), "fr", "FR");
+    const auto channels = client.subscribedChannels("demo-access-token");
+    REQUIRE(channels.ok());
+    REQUIRE(channels.value().size() == 5);
+    for (const youtube::Channel& channel : channels.value()) {
+        CHECK(channel.avatar.rfind(yt.baseUrl() + "/img/", 0) == 0);
+    }
+}
+
 TEST_CASE("client: a server error or a damaged reply is an error, not an empty page") {
     FakeYouTube yt;
     const auto http = testHttp();

@@ -8,7 +8,7 @@ if(PLATFORM_PS4 AND NOT CMAKE_TOOLCHAIN_FILE)
     set(CMAKE_TOOLCHAIN_FILE "$ENV{OPENORBIS}/cmake/ps4.cmake" CACHE FILEPATH "")
 endif()
 
-project(Playtube VERSION 1.8.1 LANGUAGES C CXX)
+project(Playtube VERSION 1.9.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -215,7 +215,9 @@ add_library(playtube_core STATIC
     src/app/progress.cpp
     src/app/repeat.cpp
     src/app/shell/cards.cpp
+    src/app/shell/channel_rounds.cpp
     src/app/shell/channel_screen.cpp
+    src/app/shell/channels_screen.cpp
     src/app/shell/downloads_screen.cpp
     src/app/shell/playlist_screen.cpp
     src/app/shell/chat_panel.cpp
@@ -258,7 +260,7 @@ if(PLATFORM_PS4)
     # every socket()/socketpair() call of the executable (curl included) goes through socket_ps4.cpp, every
     # getaddrinfo() call (FFmpeg's included) through resolver_ps4.cpp
     target_link_options(playtube PRIVATE --wrap=socket --wrap=socketpair --wrap=getaddrinfo)
-    # libc++abi's syscall(SYS_gettid) gets each thread's own number (syscall_ps4.cpp: issues #14 and #19)
+    # libc++abi's syscall(SYS_gettid) gets each thread's own number (syscall_ps4.cpp)
     target_sources(playtube PRIVATE src/platform/ps4/syscall_ps4.cpp)
     target_link_options(playtube PRIVATE --wrap=syscall)
     include(cmake/ps4_pkg.cmake)

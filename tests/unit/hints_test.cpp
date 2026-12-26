@@ -112,6 +112,15 @@ TEST_CASE("hints: buttons that do the same share one entry, at the first one's p
     CHECK(items[1] == HintItem{{Action::Confirm}, "Pause"});
 }
 
+TEST_CASE("hints: the touchpad comes right after the shoulder pair of the tabs") {
+    const std::vector<ActionBinding> bindings = {make(Action::Touchpad, "Search"), make(Action::Menu, "Menu"),
+                                                 make(Action::L2, "Filter"), make(Action::R1, "Tabs")};
+    const auto items = hintItems(chainOf(bindings), false, false);
+    REQUIRE(items.size() == 4);
+    CHECK(items[0] == HintItem{{Action::R1}, "Tabs"});
+    CHECK(items[1] == HintItem{{Action::Touchpad}, "Search"});
+}
+
 TEST_CASE("hints: navigating needs two views that can take the focus, and a scope that allows the hint") {
     Box root{Axis::Column};
     View* first = root.add<View>();

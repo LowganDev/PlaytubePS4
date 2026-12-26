@@ -102,7 +102,7 @@ TEST_CASE("topics: a square grabs a row, Down moves it at once, a cross keeps th
     Shell shell;
     openTopics(shell, true);
     focusRow(shell, 0);
-    CHECK(hintLabels(shell) == std::vector<std::string>{"Navigate", "Select", "Move", "Back"});
+    CHECK(hintLabels(shell) == std::vector<std::string>{"Navigate", "Select", "Move", "Search", "Back"});
     shell.press(Action::Context);
     REQUIRE(rowsOf(shell)[0]->grabbed());
     CHECK(hintLabels(shell) == std::vector<std::string>{"Move", "Done", "Cancel"});
@@ -142,7 +142,7 @@ TEST_CASE("topics: a circle while moving puts the row back where it was") {
         CHECK_FALSE(row->grabbed());
     }
     CHECK(rowsOf(shell)[0] == shell.application->focus().focused());  // the focus is on it again
-    CHECK(hintLabels(shell) == std::vector<std::string>{"Navigate", "Select", "Move", "Back"});
+    CHECK(hintLabels(shell) == std::vector<std::string>{"Navigate", "Select", "Move", "Search", "Back"});
 }
 
 TEST_CASE("topics: while a row is grabbed, other keys do nothing") {
@@ -153,7 +153,7 @@ TEST_CASE("topics: while a row is grabbed, other keys do nothing") {
     focusRow(shell, 0);
     shell.press(Action::Context);
     for (Action action : {Action::L1, Action::R1, Action::Options, Action::Left, Action::Right, Action::Up,
-                          Action::Context, Action::L2, Action::R2, Action::Menu}) {
+                          Action::Context, Action::L2, Action::R2, Action::Menu, Action::Touchpad}) {
         shell.press(action);
     }
     CHECK(shell.application->depth() == depth);

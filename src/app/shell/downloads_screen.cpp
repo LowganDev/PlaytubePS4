@@ -151,10 +151,12 @@ public:
         if (mode_ == Mode::Tab) {
             searchButton_ = top->add<ui::Button>(ui::tr("downloads.search"), [this] { later([this] { search(); }); });
         }
-        if (mode_ == Mode::Group) {  // shown while the group holds a finished video (refresh)
+        if (mode_ == Mode::Group) {  // shown while the group holds enough finished videos (refresh)
             playAll_ = top->add<ui::Button>(ui::tr("playlist.play_all"), [this] { later([this] { playAll(); }); });
-            playAll_->setPrimary(true);
             playAll_->visible = false;
+            shuffle_ = top->add<ui::Button>(ui::tr("playlist.shuffle"), [this] { later([this] { shuffle(); }); });
+            shuffle_->visible = false;
+            top->rememberFocus = true;  // Up from the videos: Play all first, then the button last used
         }
         storage_ = top->add<ui::Label>("", ui::FontStyle{ui::theme().fontBody, ui::FontWeight::Regular});
         storage_->color = ui::theme().textSecondary;
@@ -219,16 +221,25 @@ public:
         choices(d);
     }
 
-    // the group's finished videos in the order the page lists them, played from their files
-    void playAll() {
-        auto videos = std::make_shared<std::vector<youtube::Video>>();
+    // the group's finished videos in the order the page lists them
+    std::vector<youtube::Video> finishedVideos() const {
+        std::vector<youtube::Video> videos;
         for (const DownloadsItem& item : source_->items) {
             if (item.group.empty() && item.download.state == DownloadState::Done) {
-                videos->push_back(videoOf(item.download));
+                videos.push_back(videoOf(item.download));
             }
         }
-        if (!videos->empty()) {
-            openQueue(session_, videos, 0);
+        return videos;
+    }
+
+    // played from their files
+    void playAll() { play(finishedVideos()); }
+
+    void shuffle() { play(shuffled(finishedVideos(), session_.random)); }
+
+    void play(std::vector<youtube::Video> videos) {
+        if (!videos.empty()) {
+            openQueue(session_, std::make_shared<const std::vector<youtube::Video>>(std::move(videos)), 0);
         }
     }
 
@@ -506,34 +517,39 @@ private:
         }
         emptyShown_ = empty;
         if (playAll_ != nullptr) {
-            const auto done = [](const DownloadsItem& item) { return item.download.state == DownloadState::Done; };
-            const bool finished = std::any_of(source_->items.begin(), source_->items.end(), done);
-            playAll_->visible = finished;
+            const std::size_t finished = finishedVideos().size();
+            playAll_->visible = finished >= 1;
+            shuffle_->visible = finished >= 2;
         }
         refreshStorage();
         grid_->visible = !empty;
         grid_->reload();
-        if (playAll_ != nullptr && !playAll_->visible && onPlayAll() && !empty) {
+        ui::Application* app = ui::Application::current();
+        if (onGroupButton() && !app->focus().focused()->visible && !empty) {
             focusVideos();  // the button went while it had the focus
         }
         // the first download arrived while the tab was shown, or the focused card went: the grid. Not while the user
         // is in the tab bar (a download in progress changes the list all the time).
-        ui::Application* app = ui::Application::current();
         const bool inBar = app != nullptr && start_ != nullptr && app->focus().focused() == start_;
-        if (!first && !empty && (wasEmpty || !(inBar || onPlayAll()))) {
+        if (!first && !empty && (wasEmpty || !(inBar || onGroupButton()))) {
             focusVideos();
         }
         markDirty();
     }
 
-    bool onPlayAll() const {
+    // the focus is on Play all or Shuffle
+    bool onGroupButton() const {
         ui::Application* app = ui::Application::current();
-        return playAll_ != nullptr && app != nullptr && app->focus().focused() == playAll_;
+        if (playAll_ == nullptr || app == nullptr) {
+            return false;
+        }
+        ui::View* focused = app->focus().focused();
+        return focused == playAll_ || focused == shuffle_;
     }
 
-    // the videos take the focus from nothing, the tab's bar, or Play all (the group's first focus)
+    // the videos take the focus from nothing, the tab's bar, or a group's button
     void focusVideos() {
-        if (onPlayAll()) {
+        if (onGroupButton()) {
             ui::Application::current()->focus().focus(grid_);
         } else {
             focusContent(grid_);
@@ -604,6 +620,7 @@ private:
     ui::Label* storage_ = nullptr;
     ui::Button* searchButton_ = nullptr;  // the tab only
     ui::Button* playAll_ = nullptr;       // a group's page only
+    ui::Button* shuffle_ = nullptr;       // with it
     ui::Grid* grid_ = nullptr;
     DownloadsSource* source_ = nullptr;
     unsigned generation_ = 0;

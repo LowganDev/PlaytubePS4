@@ -70,10 +70,14 @@ protected:
                 }
                 pages_->show(std::move(page.value()));
                 buttons_->visible = !empty && !buttons_->children().empty();
+                loaded();
                 ui::revealChildren(*column_, 0);
                 focusIfEmpty(buttons_->visible ? static_cast<ui::View*>(buttons_) : grid_);
             });
     }
+
+    // a page of videos is in the grid: the first, or a next one
+    virtual void loaded() {}
 
     ui::Box* column_;
     ui::Label* details_;
@@ -88,8 +92,10 @@ public:
     PlaylistScreen(AppSession& session, const youtube::Video& playlist)
         : GridScreen(session, playlist.title, details(playlist)), playlistId_(playlist.id) {
         AppSession* shared = &session_;
-        auto* play = buttons_->add<ui::Button>(ui::tr("playlist.play_all"), [this] { playFrom(0); });
-        play->setPrimary(true);
+        buttons_->add<ui::Button>(ui::tr("playlist.play_all"), [this] { playFrom(0); });
+        shuffle_ = buttons_->add<ui::Button>(ui::tr("playlist.shuffle"), [this] { shuffle(); });
+        shuffle_->visible = false;
+        buttons_->rememberFocus = true;  // Up from the videos: Play all first, then the button last used
         setPages(
             [shared](const std::string& token, const core::CancelToken& cancel) {
                 if (!shared->account().signedIn()) {
@@ -100,6 +106,7 @@ public:
                     cancel);
             },
             [this](const youtube::Video& video) { playFrom(indexOf(video.id)); });
+        pages_->onAppended = [this] { loaded(); };
         const std::string id = playlistId_;
         load(
             [shared, id](const core::CancelToken& cancel) {
@@ -114,6 +121,22 @@ public:
     }
 
 private:
+    void loaded() override {
+        shuffle_->visible = shuffleable().size() >= 2;
+        markDirty();
+    }
+
+    // the videos loaded so far that a list plays by itself: a live drawn first would never end, nor go on
+    std::vector<youtube::Video> shuffleable() const {
+        std::vector<youtube::Video> videos;
+        for (const youtube::Video& video : pages_->videos()) {
+            if (playsInList(video, session_.settings().shorts)) {
+                videos.push_back(video);
+            }
+        }
+        return videos;
+    }
+
     static std::string details(const youtube::Video& playlist) {
         std::string text = playlist.channelName;
         if (!playlist.videoCountText.empty()) {
@@ -140,7 +163,14 @@ private:
         }
     }
 
+    // mixed once, from the first of that order
+    void shuffle() {
+        openQueue(session_,
+                  std::make_shared<const std::vector<youtube::Video>>(shuffled(shuffleable(), session_.random)), 0);
+    }
+
     std::string playlistId_;
+    ui::Button* shuffle_ = nullptr;
 };
 
 class ChannelPlaylistsScreen : public GridScreen {

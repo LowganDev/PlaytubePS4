@@ -174,6 +174,7 @@ TEST_CASE("subscriptions: a channel's dot goes once its page was opened, redrawn
     ui::View* row = anyNamed(*shell.application->top(), "channels row");
     REQUIRE(row != nullptr);
     REQUIRE(shell.application->focus().focus(row));
+    shell.press(Action::Right);  // past the round All
     for (int i = 0; i < 12 && rowDots(shell) > 0; ++i) {
         ui::View* round = shell.application->focus().focused();
         REQUIRE(row->isAncestorOf(round));
@@ -216,12 +217,97 @@ TEST_CASE("news: signed out, a followed channel's dot goes once its page was ope
     ui::View* row = anyNamed(*shell.application->top(), "channels row");
     REQUIRE(row != nullptr);
     REQUIRE(shell.application->focus().focus(row));
+    shell.press(Action::Right);  // past the round All
     shell.press(Action::Confirm);
     shell.frames(10);
     REQUIRE(shell.application->depth() == 2);
     shell.press(Action::Back);
     shell.frames(10);
     CHECK(rowDots(shell) == 0);
+}
+
+TEST_CASE("subscriptions: every channel's page has the dots of the row; \"Mark all as seen\" takes them all, for good") {
+    Shell shell;
+    signIn(shell);
+    const std::string file = freshNews(shell);
+    openTab(shell, app::Tab::Subscriptions);
+    REQUIRE(rowDots(shell) == 3);
+    const auto asked = [&shell] { return shell.youtube.requestsTo("/youtubei/v1/browse").size(); };
+    const std::size_t before = asked();
+    ui::View* row = anyNamed(*shell.application->top(), "channels row");
+    REQUIRE(shell.application->focus().focus(row));
+    CHECK(cardDots(shell, shell.application->focus().focused()) == 0);  // All has none
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    REQUIRE(shell.application->depth() == 2);
+    CHECK(cardDots(shell) == 3);
+    ui::View* grid = anyNamed(*shell.application->top(), "channels grid");
+    REQUIRE(grid != nullptr);
+    CHECK(grid->isAncestorOf(shell.application->focus().focused()));  // not the button above it
+    shell.press(Action::Up);
+    ui::View* button = findPressable(*shell.application->top(), "Mark all as seen");
+    REQUIRE(button != nullptr);
+    REQUIRE(shell.application->focus().focused() == button);
+    shell.press(Action::Confirm);
+    shell.frames(5);
+    CHECK(cardDots(shell) == 0);
+    CHECK_FALSE(shows(*shell.application, "Mark all as seen"));
+    CHECK(grid->isAncestorOf(shell.application->focus().focused()));
+    shell.press(Action::Back);
+    shell.frames(10);
+    REQUIRE(shell.application->depth() == 1);
+    CHECK(rowDots(shell) == 0);
+    CHECK(asked() == before);
+    shell.session.setNewsFile(file);  // Playtube started again
+    openTab(shell, app::Tab::Subscriptions);
+    CHECK(rowDots(shell) == 0);
+}
+
+TEST_CASE("subscriptions: signed out, \"Mark all as seen\" takes the followed channels' dots the same way") {
+    Shell shell;
+    REQUIRE(shell.session.followLocally({"UCSJ4gkVC6NrvII8umztf0Ow", "Lofi Girl", ""}, true));
+    const std::string file = freshNews(shell);
+    openTab(shell, app::Tab::Subscriptions);
+    REQUIRE(rowDots(shell) == 1);
+    REQUIRE(shell.application->focus().focus(anyNamed(*shell.application->top(), "channels row")));
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    REQUIRE(shell.application->depth() == 2);
+    CHECK(cardDots(shell) == 1);
+    pressAnywhere(shell, "Mark all as seen");
+    CHECK(cardDots(shell) == 0);
+    CHECK_FALSE(shows(*shell.application, "Mark all as seen"));
+    shell.press(Action::Back);
+    shell.frames(10);
+    REQUIRE(shell.application->depth() == 1);
+    CHECK(rowDots(shell) == 0);
+    shell.session.setNewsFile(file);  // Playtube started again
+    openTab(shell, app::Tab::Subscriptions);
+    CHECK(rowDots(shell) == 0);
+}
+
+TEST_CASE("subscriptions: back on every channel's page, the one opened lost its dot; the button goes with the last") {
+    Shell shell;
+    signIn(shell);
+    freshNews(shell);
+    openTab(shell, app::Tab::Subscriptions);
+    REQUIRE(shell.application->focus().focus(anyNamed(*shell.application->top(), "channels row")));
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    REQUIRE(shell.application->depth() == 2);
+    for (int left = 2; left >= 0; --left) {  // the three with a dot are the first three
+        ui::View* card = shell.application->focus().focused();
+        shell.press(Action::Confirm);
+        shell.frames(10);
+        REQUIRE(shell.application->depth() == 3);
+        shell.press(Action::Back);
+        shell.frames(10);
+        REQUIRE(shell.application->depth() == 2);
+        CHECK(cardDots(shell) == left);
+        CHECK(shows(*shell.application, "Mark all as seen") == (left > 0));
+        CHECK(shell.application->focus().focused() == card);
+        shell.press(Action::Right);
+    }
 }
 
 TEST_CASE("news: each profile its own seen videos; nothing new at a profile's first run") {

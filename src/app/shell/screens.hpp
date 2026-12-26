@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,9 @@ std::vector<std::string> homeTopics(const AppSession& session);
 // A channel's page (pushed).
 // channelName: what the opener knows of it (the dot of a channel followed by name), else the page tells it
 void openChannel(AppSession& session, const std::string& channelId, const std::string& channelName = {});
+// Every channel of the Subscriptions tab's row on one page (pushed), in the order given; it asks YouTube nothing.
+// `local`: they are those followed on the console (one no longer followed leaves the page), not the account's.
+void openChannels(AppSession& session, std::vector<youtube::Channel> channels, bool local);
 // The channel of a video (□ on a card); asks YouTube for it when the card does not carry it.
 void openChannelOf(ShellScreen& screen, const youtube::Video& video);
 
@@ -63,6 +67,11 @@ void openVideo(AppSession& session, const std::string& videoId);
 // The videos of a playlist, in order: plays queue[index], then the ones after it ("À suivre").
 using Queue = std::shared_ptr<const std::vector<youtube::Video>>;
 void openQueue(AppSession& session, Queue queue, std::size_t index);
+// What a list plays by itself (its next video, where the repeat goes, what Shuffle mixes): not a live, nor a video
+// with no id, nor a Short when they are hidden.
+bool playsInList(const youtube::Video& video, bool shortsShown);
+// The same videos in an order drawn from `random`.
+std::vector<youtube::Video> shuffled(std::vector<youtube::Video> videos, std::mt19937& random);
 std::unique_ptr<ui::Screen> makePlayer(AppSession& session, const std::string& videoId, Queue queue = nullptr,
                                        std::size_t index = 0, bool shorts = false);
 // Adds a video to the watch queue (not twice) and says so.

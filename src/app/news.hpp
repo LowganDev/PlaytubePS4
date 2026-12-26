@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -8,7 +9,7 @@
 
 namespace playtube::app {
 
-// What is new in the subscriptions (the dots of issue #22): the videos of the subscriptions' feed not among those
+// What is new in the subscriptions (the dots): the videos of the subscriptions' feed not among those
 // seen (at the last visit of the Subscriptions tab, or opened one by one), and, per channel, the feed videos the
 // user has not seen by opening the channel. Kept per profile in its news.json:
 // {"version":1,"seen":["videoId",…],"channelSeen":["videoId",…]}, each the newest first, at most kMaxSeen. At the
@@ -32,6 +33,8 @@ public:
     bool wasOpened(const std::string& videoId) const { return openedNow_.count(videoId) != 0; }
     // A channel is opened: its feed videos are seen for the channel (saved).
     void channelOpened(const std::string& channelId, const std::string& channelName);
+    // "Mark all as seen": all of the feed's videos are seen for the channels (saved); nothing while no feed was noted.
+    void markChannelsSeen();
     // The feed noted belongs to an account that left (a sign-out) or came (a sign-in): forgotten, and the next feed
     // noted is taken as seen, as at a first run (the seen videos stay).
     void forgetFeed();
@@ -42,6 +45,8 @@ private:
     bool isNew(const std::string& videoId) const;
     bool isNewForChannel(const std::string& videoId) const;
     void adoptChannelSeen();  // when pending: all of the feed is seen for the channels
+    // The feed's videos that `which` answers true for are seen for their channels (saved).
+    void seenForChannels(const std::function<bool(const youtube::Video&)>& which);
     void save() const;
 
     std::string file_;

@@ -93,7 +93,9 @@ public:
         double position = 0;
         double duration = 0;
         bool paused = false;
-        bool buffering = false;
+        bool buffering = false;     // the video's own file ran dry (mpv does not tell it of the separate sound's)
+        bool seeking = false;       // mpv does not play yet: it opens the file, or a jump waits for its data
+        double soundPosition = -1;  // the sound heard now (-1: none, or it does not play)
         double loadedUntil = 0;     // the video is read up to here (its position in seconds)
         bool loadedToEnd = false;   // and up to its end
         int subtitleTrack = 0;

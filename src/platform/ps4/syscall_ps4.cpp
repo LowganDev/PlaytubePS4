@@ -3,8 +3,8 @@
 // libc++abi asks the calling thread's id with syscall(SYS_gettid) when a thread meets a function-local static
 // another thread is initializing: the same id means a recursive initialization, and it aborts. The PS4's C library
 // (PacBrew's musl port) has syscall() as a stub that fails (-1, ENOSYS) whatever the number, so every thread had the
-// same id: two threads meeting the first initialization of a static ended the app with SIGABRT (issues #14 and #19:
-// at start, the renderer's new threads all initialize libc++'s thread data). The executable is linked with
+// same id: two threads meeting the first initialization of a static ended the app with SIGABRT (at
+// start, the renderer's new threads all initialize libc++'s thread data). The executable is linked with
 // --wrap=syscall: libc++abi's call (number 20, its SYS_gettid in this toolchain) gets the thread's own number;
 // any other number keeps the stub's answer.
 #include "core/thread_number.hpp"

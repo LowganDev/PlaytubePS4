@@ -255,6 +255,41 @@ TEST_CASE("settings: an update download left with its page can be started again 
     core::setDataRoot({});
 }
 
+TEST_CASE("settings: no touchpad while the page's update download runs") {
+    Shell shell;
+    shell.youtube.publishRelease("9.0.0", std::string(150000, 'k'));
+    shell.session.updateUrl = shell.youtube.baseUrl() + "/github/latest";
+    core::setDataRoot(shell.dir.path);
+    shell.session.checkForUpdate();
+    openSettings(shell);
+    openSettingsPage(shell, "About");
+    shell.youtube.holdPackage(true);
+    shell.session.synchronous = false;  // the download runs on its own thread, held by the fake
+    pressAnywhere(shell, "Software update");
+    pressInDialog(shell, "Download");
+    REQUIRE(shell.session.updateProgress.downloading);
+    ui::Screen* page = shell.application->top();
+    for (const auto& item : ui::hintItems(shell.application->focus().actionChain(), false, false)) {
+        CHECK(item.glyphs.front() != Action::Touchpad);
+    }
+    shell.press(Action::Touchpad);
+    CHECK_FALSE(shell.application->hasModal());
+    CHECK(shell.application->top() == page);
+    CHECK(shell.session.updateProgress.downloading);
+    pressAnywhere(shell, "Third-party licences");  // a page over the one that downloads
+    page = shell.application->top();
+    shell.press(Action::Touchpad);
+    CHECK(shell.application->top() == page);
+    CHECK(shell.session.updateProgress.downloading);
+    shell.youtube.holdPackage(false);
+    for (int i = 0; i < 300 && !shell.session.updateProgress.ready; ++i) {
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    shell.session.synchronous = true;
+    core::setDataRoot({});
+}
+
 TEST_CASE("settings: a download started from the cards' banner shows its progress and its end on About too") {
     Shell shell;
     shell.youtube.publishRelease("9.0.0", std::string(150000, 'k'));

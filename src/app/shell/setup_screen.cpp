@@ -264,6 +264,7 @@ private:
 class SetupScreen : public ShellScreen {
 public:
     SetupScreen(AppSession& session, int step) : ShellScreen(session), step_(step) {
+        noSearchShortcut();
         horizontal = ui::CrossAlign::Center;
         vertical = ui::CrossAlign::Center;
         padding = {ui::theme().spacingXl, 0, kHintsBar, 0};  // in the middle of what the hints bar leaves
@@ -446,7 +447,9 @@ private:
         topics.resize(topics.size() - more);
         row(ui::tr("settings.topics"), joined(topics) + (more > 0 ? " +" + std::to_string(more) : ""), [this, shared] {
             left_ = true;
-            ui::Application::current()->push(makeTopics(*shared));
+            auto topics = makeTopics(*shared);
+            static_cast<ShellScreen&>(*topics).noSearchShortcut();  // still the setup
+            ui::Application::current()->push(std::move(topics));
         });
         toggleRow(ui::tr("settings.shorts"), [](Settings& settings) -> bool& { return settings.shorts; }, true);
     }

@@ -115,6 +115,12 @@ void FakeYouTube::setChapters(std::vector<std::pair<int, std::string>> chapters)
     chapters_ = std::move(chapters);
 }
 
+void FakeYouTube::setPlaylist(std::string page, std::string next) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    playlistPage_ = std::move(page);
+    playlistNext_ = std::move(next);
+}
+
 void FakeYouTube::hideLikeCount() {
     std::lock_guard<std::mutex> lock(mutex_);
     likeCountHidden_ = true;
@@ -291,9 +297,11 @@ FakeYouTube::FakeYouTube() {
         } else if (endpoint == "browse" && core::json::string(root, "params") == "EglwbGF5bGlzdHPyBgQKAkIA") {
             reply = youtubeFixture("channel_playlists.json");
         } else if (endpoint == "browse" && client == "TVHTML5" && browseId.rfind("VL", 0) == 0 && browseId != "VLWL") {
-            reply = youtubeFixture("tv_playlist.json");  // any playlist, signed in or not
+            std::lock_guard<std::mutex> lock(mutex_);
+            reply = playlistPage_.empty() ? youtubeFixture("tv_playlist.json") : playlistPage_;  // any playlist
         } else if (endpoint == "browse" && client == "TVHTML5" && more && !signedIn) {
-            reply = youtubeFixture("tv_playlist.json");  // a public playlist's next page
+            std::lock_guard<std::mutex> lock(mutex_);
+            reply = playlistNext_.empty() ? youtubeFixture("tv_playlist.json") : playlistNext_;  // its next page
         } else if (endpoint == "browse" && signedIn && !showcaseFeed(browseId).empty()) {
             reply = showcaseFeed(browseId);
         } else if (endpoint == "browse" && signedIn) {
@@ -385,7 +393,11 @@ FakeYouTube::FakeYouTube() {
             return;
         }
         // as long as its clen; ranges answered
-        res.set_content(media_.empty() ? std::string(200000, 'x') : media_, "video/mp4");
+        const std::string file = media_.empty() ? std::string(200000, 'x') : media_;
+        const int hold = req.ranges.size() == 1 ? takeHold(itag, req.ranges[0].first, req.ranges[0].second) : 0;
+        lock.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(hold));
+        res.set_content(file, "video/mp4");
     });
     // the test clip as an HLS playlist (tests/fixtures/media/hls): a live that plays
     http.Get(R"(/hls/([A-Za-z0-9]+\.(m3u8|ts)))", [this](const httplib::Request& req, httplib::Response& res) {
@@ -459,16 +471,16 @@ void FakeYouTube::revokeRefreshToken(const std::string& token) {
 }
 
 std::string FakeYouTube::servedHere(std::string reply) const {
-    for (const std::string host : {"https://i.ytimg.com/", "https://i9.ytimg.com/", "https://yt3.ggpht.com/",
-                                   "https://yt3.googleusercontent.com/"}) {
-        const std::string local = baseUrl() + "/img/";
-        for (std::size_t at = reply.find(host); at != std::string::npos; at = reply.find(host, at + local.size())) {
-            reply.replace(at, host.size(), local);
+    const auto replace = [&reply](const std::string& written, const std::string& local) {
+        for (std::size_t at = reply.find(written); at != std::string::npos;
+             at = reply.find(written, at + local.size())) {
+            reply.replace(at, written.size(), local);
         }
-    }
-    for (std::size_t at = reply.find("\"//yt3.ggpht.com/"); at != std::string::npos;
-         at = reply.find("\"//yt3.ggpht.com/", at + 1)) {
-        reply.replace(at + 1, 16, baseUrl() + "/img/");
+    };
+    const std::string local = baseUrl() + "/img/";
+    for (const std::string host : {"i.ytimg.com", "i9.ytimg.com", "yt3.ggpht.com", "yt3.googleusercontent.com"}) {
+        replace("https://" + host + "/", local);
+        replace("\"//" + host + "/", "\"" + local);  // written without its "https:"
     }
     return reply;
 }
@@ -545,9 +557,20 @@ void FakeYouTube::cutRangeAt(long long offset) {
     cutAt_.insert(offset);
 }
 
-void FakeYouTube::holdRangeAt(long long offset, int delayMs) {
+void FakeYouTube::holdRangeAt(long long offset, int delayMs, int itag) {
     std::lock_guard<std::mutex> lock(mutex_);
-    heldAt_[offset] = delayMs;
+    heldAt_[offset] = {delayMs, itag};
+}
+
+int FakeYouTube::takeHold(int itag, long long first, long long last) {
+    for (auto it = heldAt_.begin(); it != heldAt_.end(); ++it) {
+        if (it->first >= first && it->first <= last && (it->second.second == 0 || it->second.second == itag)) {
+            const int delay = it->second.first;
+            heldAt_.erase(it);
+            return delay;
+        }
+    }
+    return 0;
 }
 
 void FakeYouTube::onRefusal(std::function<void()> hook) {
@@ -596,14 +619,7 @@ void FakeYouTube::answerGenerated(const httplib::Request& req, httplib::Response
             break;
         }
     }
-    int hold = 0;
-    for (auto it = heldAt_.begin(); it != heldAt_.end(); ++it) {
-        if (it->first >= first && it->first <= last) {
-            hold = it->second;
-            heldAt_.erase(it);
-            break;
-        }
-    }
+    const int hold = takeHold(std::stoi(req.matches[1]), first, last);
     if (ignoreRanges_) {
         res.status = 200;  // the whole file, whatever was asked
     }

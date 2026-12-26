@@ -51,11 +51,13 @@ inline net::HttpConfig testHttp() {
 // The shell on an Application with network jobs inline (as in the screenshot tests).
 struct Shell {
     ShellDir dir;
-    core::WorkerPool pool{1};
-    core::MainQueue mainQueue;
     test::FixedMetrics metrics;
     FakeYouTube youtube;
     app::AppSession session{testHttp(), dir.path + "/settings.json", dir.path + "/account.json"};
+    // as in the application, after the session: a test may end while a job runs, and the pool waits for it (the job
+    // uses the session and the fake, then posts to the queue)
+    core::MainQueue mainQueue;
+    core::WorkerPool pool{1};
     std::unique_ptr<ui::Application> application;
     Shell() {
         youtube::Endpoints endpoints;

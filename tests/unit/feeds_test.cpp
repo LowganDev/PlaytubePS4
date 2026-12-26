@@ -21,7 +21,7 @@ void open(Shell& shell, app::Tab tab) {
 // the round channels above the Subscriptions tab's videos
 std::size_t rounds(Shell& shell) {
     ui::View* row = anyNamed(*shell.application->top(), "channels row");
-    return row != nullptr && row->visible ? row->children().size() : 0;
+    return row != nullptr && row->visible ? row->children().size() - 1 : 0;  // without the round All
 }
 
 }  // namespace
@@ -143,6 +143,7 @@ TEST_CASE("without an account: a channel is followed on the console and its vide
     CHECK(shell.youtube.requestsTo("/feeds/videos.xml").size() == 1);
     // the channel's round opens its page, where it can be dropped
     REQUIRE(shell.application->focus().focus(anyNamed(*shell.application->top(), "channels row")));
+    shell.press(Action::Right);  // past the round All
     shell.press(Action::Confirm);
     shell.frames(10);
     pressAnywhere(shell, "Subscribed");

@@ -62,14 +62,6 @@ TEST_CASE("a focused button fills with the accent, the others stay on the surfac
     CHECK(screen->first->drawsOwnFocus);
 }
 
-TEST_CASE("a primary button keeps the accent without the focus") {
-    Rig rig;
-    auto* screen = static_cast<TwoButtons*>(rig.app->push(std::make_unique<TwoButtons>()));
-    screen->second->setPrimary(true);
-    rig.app->update(16);
-    CHECK(same(screen->second->background, theme().accent));
-}
-
 TEST_CASE("changing the accent repaints the focused button on the next frame") {
     Rig rig;
     auto* screen = static_cast<TwoButtons*>(rig.app->push(std::make_unique<TwoButtons>()));

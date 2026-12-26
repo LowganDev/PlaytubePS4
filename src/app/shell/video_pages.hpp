@@ -30,6 +30,8 @@ public:
     void update(const std::function<void(youtube::Video&)>& change);
     // Shorts left out of every page (the setting off; never in search)
     bool hideShorts = false;
+    // a next page's videos have joined the list
+    std::function<void()> onAppended;
 
 private:
     void loadMore();

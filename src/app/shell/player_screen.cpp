@@ -238,11 +238,6 @@ std::string pictureText(const std::string& fit, int size) {
     return name;
 }
 
-// what a list plays (the list's next video, and where the repeat goes): not a live, nor a Short when they are hidden
-bool playsInList(const youtube::Video& video, bool shortsShown) {
-    return !video.live && !video.id.empty() && (shortsShown || !video.isShort);
-}
-
 class PlayerScreen : public ShellScreen, public ui::VideoSource {
 public:
     PlayerScreen(AppSession& session, std::string videoId, Queue queue, std::size_t index, bool shorts)
@@ -275,6 +270,7 @@ public:
             history_ = std::make_unique<WatchHistory>(session, videoId_);
         }
         focusable = true;
+        noSearchShortcut();
         buildOverlay();
         bindControls();
     }
@@ -1601,6 +1597,10 @@ private:
         playedSeconds_ = 0;
         playedFrom_ = -1;
         wakeRestartAtMs_ = 0;  // whatever starts the video again, a restart that waited is no longer due
+        if (!engine_) {  // (tick() shows it over a video that plays)
+            spinner_->visible = true;
+            markDirty();
+        }
         const unsigned generation = ++startGeneration_;
         AppSession* shared = &session_;
         const std::string id = videoId_;
@@ -1746,6 +1746,7 @@ private:
             }
         }
         engine_ = player::Engine::create(options, [] {});
+        streamsOver_ = false;
         frameShown_ = false;  // (the old engine's last pictures set it while the streams were asked for)
         loadStartedMs_ = now();
         if (!engine_) {
@@ -1887,6 +1888,7 @@ private:
             break;
         case player::EngineEvent::EndOfFile:
             if (asking_) {
+                streamsOver_ = true;
                 break;  // the engine about to be replaced: what plays next is the new streams
             }
             if (!cutShort()) {
@@ -1896,6 +1898,7 @@ private:
         case player::EngineEvent::Error:
             PF_LOG_WARN("player: %s: %s", videoId_.c_str(), engine_->state().error.c_str());
             if (asking_) {
+                streamsOver_ = true;
                 break;  // (the same)
             }
             showError(core::makeError(core::ErrorKind::Network, engine_->state().error));  // (the streams were checked)
@@ -1915,6 +1918,7 @@ private:
                         clockText(lastPosition_).c_str(), clockText(lastDuration_).c_str());
             lastCutAt_ = lastPosition_;
             engine_->setPaused(true);  // no sound alone, nor silent pictures, until the new streams are there
+            streamsOver_ = true;
             restart();
             return true;
         }
@@ -1931,6 +1935,7 @@ private:
     void tick(bool freshPicture) {
         const std::int64_t t = now();
         const player::Engine::State state = engine_->state();
+        pictureAtMs_ = freshPicture ? t : pictureAtMs_;
         // back from behind a game or the home screen: a video that was playing starts again from its second with
         // new addresses, a few seconds later (the console's network is not back at once)
         if (wake_.woke(session_.now()) && frameShown_ && !state.paused && !streams_.live && !errorShown_) {
@@ -1957,7 +1962,9 @@ private:
         }
         // one of the two files gave out: the picture's, with at most about a second of it left to show (the sound
         // would go on alone to the end), or the sound's, all played (the picture would go on in silence)
-        const bool gaveOut = (state.readFailed && state.loadedUntil <= state.position + 1) || state.soundEnded;
+        const bool pictureOver = state.readFailed && state.loadedUntil <= state.position + 1;
+        const bool gaveOut = (pictureOver && pictureOver_) || state.soundEnded;
+        pictureOver_ = pictureOver;  // (told twice in a row: a jump made between the two reads mixes its two places)
         const bool playing = frameShown_ || (state.readFailed && state.position > 0);  // (cut before its first picture)
         if (gaveOut && !asking_ && playing && !state.paused && !errorShown_ && wakeRestartAtMs_ == 0 &&
             !seek_.pending() && !sought) {
@@ -1966,8 +1973,11 @@ private:
                 return;
             }
         }
-        if (state.buffering != spinner_->visible || (!frameShown_ && !spinner_->visible)) {
-            spinner_->visible = state.buffering || !frameShown_;
+        const bool stands = standsStill(state, gaveOut, t);  // (every frame: it keeps the time)
+        const bool dry = state.buffering && !state.paused;   // (mpv says it through the user's pause too)
+        const bool spins = (stands || dry || !frameShown_) && !errorShown_;
+        if (spins != spinner_->visible) {
+            spinner_->visible = spins;
             markDirty();
         }
         frameShown_ = frameShown_ || freshPicture;
@@ -2015,6 +2025,31 @@ private:
             skipSegment(state);
             updateNext(state);
         }
+    }
+
+    // The picture has stood still for want of data for kStandsMs, where mpv does not say it buffers: a jump waits for
+    // its data, or the separate sound ran dry (the picture then waits for it, both at the same place; a video of one
+    // picture a second has its sound going on). Streams that are over, new ones being asked for: the picture alone
+    // tells, whether the user pressed Play or the sound goes on without it.
+    bool standsStill(const player::Engine::State& state, bool gaveOut, std::int64_t t) {
+        const bool soundStands = state.soundPosition >= 0 && state.soundPosition == standsSoundAt_ &&
+                                 state.position == standsAt_;
+        standsAt_ = state.position;
+        standsSoundAt_ = state.soundPosition;
+        if (state.paused) {
+            standsSinceMs_ = -1;
+            return streamsOver_;
+        }
+        if (streamsOver_ || (asking_ && gaveOut)) {
+            standsSinceMs_ = -1;
+            return t - pictureAtMs_ >= kStandsMs;
+        }
+        if (frameShown_ && !state.seeking && !soundStands) {
+            standsSinceMs_ = -1;
+        } else if (standsSinceMs_ < 0) {
+            standsSinceMs_ = t;
+        }
+        return standsSinceMs_ >= 0 && t - standsSinceMs_ >= kStandsMs;
     }
 
     void countPlayed(const player::Engine::State& state) {
@@ -2284,6 +2319,7 @@ private:
         errorShown_ = true;
         if (engine_) {
             engine_->setPaused(true);  // (the old quality still playing when the new one is refused)
+            streamsOver_ = true;       // (Retry asks with it still there)
         }
         session_.youtube().forgetStreams(videoId_);  // opened again, it asks for new addresses
         wakeRestartAtMs_ = 0;
@@ -2419,7 +2455,14 @@ private:
     bool userSubscribed_ = false;  // the same for the subscription
     bool extrasLoaded_ = false;
     bool frameShown_ = false;
+    bool pictureOver_ = false;  // at the last frame, the picture's file had given out with nothing left to show
     bool asking_ = false;  // streams are being asked for: the engine still there only waits to be replaced
+    bool streamsOver_ = false;  // it was cut or failed (the player paused it, not the user), or it ended meanwhile
+    static constexpr std::int64_t kStandsMs = 500;
+    double standsAt_ = 0;               // the picture's and the sound's places at the last frame (standsStill)
+    double standsSoundAt_ = -1;
+    std::int64_t standsSinceMs_ = -1;  // since when they stand (-1: they move)
+    std::int64_t pictureAtMs_ = 0;     // when the last new picture came
     // the seconds of the video played since its start: the small steps of its position while it plays (a seek or a
     // skip is no playing); time paused or the frame loop's speed do not count
     double playedSeconds_ = 0;
@@ -2461,6 +2504,15 @@ void openShorts(AppSession& session, Queue queue, std::size_t index) {
         const std::string id = (*queue)[index].id;
         app->push(makePlayer(session, id, std::move(queue), index, true));
     }
+}
+
+bool playsInList(const youtube::Video& video, bool shortsShown) {
+    return !video.live && !video.id.empty() && (shortsShown || !video.isShort);
+}
+
+std::vector<youtube::Video> shuffled(std::vector<youtube::Video> videos, std::mt19937& random) {
+    std::shuffle(videos.begin(), videos.end(), random);
+    return videos;
 }
 
 void openQueue(AppSession& session, Queue queue, std::size_t index) {

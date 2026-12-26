@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
     playtube::core::ignoreBrokenPipes();
     playtube::core::recordCrashes();
 #ifdef PLAYTUBE_GUARD_RACE
-    // diagnostic build: a second thread waits for another's first initialization of a static (issues #14, #19);
+    // diagnostic build: a second thread waits for another's first initialization of a static;
     // boot.txt ends on "guard race" when that aborts the app
     playtube::core::bootMark("guard race");
     playtube::core::bootMark("guard race survived", playtube::core::raceOnSlowStatic(std::chrono::milliseconds(300),

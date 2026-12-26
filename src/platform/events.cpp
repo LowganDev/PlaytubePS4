@@ -66,6 +66,7 @@ std::optional<Action> fromButton(Uint8 button) {
     case SDL_CONTROLLER_BUTTON_START:
         return Action::Menu;
     case SDL_CONTROLLER_BUTTON_TOUCHPAD:
+    case SDL_CONTROLLER_BUTTON_BACK:  // the console's driver gives the touchpad click as this one
         return Action::Touchpad;
     default:
         return std::nullopt;

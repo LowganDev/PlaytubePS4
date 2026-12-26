@@ -93,6 +93,9 @@ void VideoPages::loadMore() {
                 list_.rearmNearEnd();  // nothing new (all filtered out): the next move asks the page after
             }
             list_.reload();
+            if (onAppended) {
+                onAppended();
+            }
         });
 }
 

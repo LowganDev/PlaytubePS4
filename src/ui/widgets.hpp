@@ -12,12 +12,11 @@
 
 namespace playtube::ui {
 
-// Surface fill; focused (or primary): accent fill, text in onAccent, SemiBold.
+// Surface fill; focused: accent fill, text in onAccent, SemiBold.
 class Button : public Box {
 public:
     Button(std::string text, std::function<void()> onPress);
     void setText(std::string text);
-    void setPrimary(bool primary);
     // an action that deletes something: red while it has the focus
     void setDestructive(bool destructive);
     void onFocusChanged(bool focused) override;
@@ -27,7 +26,6 @@ private:
     void refresh();
     Label* label_;
     bool focused_ = false;
-    bool primary_ = false;
     bool destructive_ = false;
 };
 
@@ -51,6 +49,8 @@ public:
               std::function<void(const std::string&)> onChange);
     const std::string& value() const { return value_; }
     void setValue(std::string value);
+    // Opens the keyboard on the current value, as ✕ on the field does; false without an application.
+    bool edit();
     void onFocusChanged(bool focused) override;
     void onThemeChanged() override;
 

@@ -1,9 +1,6 @@
 // Abonnements, as YouTube's own Subscriptions page: a row of the subscribed channels' round pictures (signed out, the
-// channels followed on the console), those with the newest videos first, then their latest videos with more pages;
-// an invitation when signed out and nothing is followed.
-#include <nanovg.h>
-
-#include <cmath>
+// channels followed on the console), those with the newest videos first after the round "All", then their latest
+// videos with more pages; an invitation when signed out and nothing is followed.
 #include <functional>
 #include <memory>
 #include <optional>
@@ -13,6 +10,7 @@
 #include <vector>
 
 #include "app/shell/cards.hpp"
+#include "app/shell/channel_rounds.hpp"
 #include "app/shell/chrome.hpp"
 #include "app/shell/local_feed.hpp"
 #include "app/shell/nav_bar.hpp"
@@ -21,11 +19,7 @@
 #include "app/shell/states.hpp"
 #include "app/shell/video_pages.hpp"
 #include "core/log.hpp"
-#include "core/utf.hpp"
-#include "ui/draw.hpp"
 #include "ui/i18n.hpp"
-#include "ui/image_view.hpp"
-#include "ui/label.hpp"
 #include "ui/list.hpp"
 #include "ui/reveal.hpp"
 #include "ui/widgets.hpp"
@@ -41,106 +35,17 @@ constexpr float kRingRoom = 8;        // above the picture: the focus ring
 constexpr float kNameHeight = 32;     // one line of small text
 constexpr float kRoundHeight = kRingRoom + kPicture + 8 + kNameHeight;
 
-// A channel of the row: its round picture (its initial when the console has none), its name under it, and a dot while
-// it has videos new since it was last opened. Focused, a ring of the accent around the picture and the name in the
-// text's full colour.
-class ChannelRound : public ui::Box {
-public:
-    ChannelRound() : ui::Box(ui::Axis::Column) {
-        focusable = true;
-        drawsOwnFocus = true;
-        crossAlign = ui::CrossAlign::Center;
-        gap = 8;
-        padding = {kRingRoom, 0, 0, 0};
-        auto* round = add<ui::Stack>();
-        round->width = ui::SizeSpec::fixed(kPicture);
-        round->height = ui::SizeSpec::fixed(kPicture);
-        round->horizontal = ui::CrossAlign::Center;
-        round->vertical = ui::CrossAlign::Center;
-        picture_ = round->add<ui::ImageView>();
-        picture_->width = ui::SizeSpec::fill();
-        picture_->height = ui::SizeSpec::fill();
-        picture_->cornerRadius = kPicture / 2;
-        picture_->clip = true;
-        picture_->background = ui::theme().surface;
-        initial_ = round->add<ui::Label>("", ui::FontStyle{44, ui::FontWeight::SemiBold});
-        initial_->color = ui::theme().textSecondary;
-        // something new since the channel was last opened: a dot at the circle's top right
-        newDot_ = round->add<NewDot>();
-        newDot_->margin = {0, 2, kPicture - NewDot::kSize, kPicture - 2 - NewDot::kSize};
-        name_ = add<ui::Label>("", ui::FontStyle{ui::theme().fontSmall, ui::FontWeight::SemiBold});
-        name_->width = ui::SizeSpec::fixed(kRoundWidth - 2 * ui::theme().spacingS);
-        name_->align = ui::TextAlign::Center;
-        refresh();
-        bind(platform::Action::Confirm, ui::tr("ui.select"), [this] {
-            if (onPress) {
-                onPress();
-            }
-            return true;
-        });
-    }
-
-    void show(const youtube::Channel& channel) {
-        picture_->setUrl(channel.avatar);
-        initial_->setText(channel.avatar.empty() ? initialOf(core::withoutEmoji(channel.name)) : std::string());
-        initial_->visible = channel.avatar.empty();
-        newDot_->visible = channel.hasNew;
-        name_->setText(core::withoutEmoji(channel.name.empty() ? channel.id : channel.name));
-    }
-
-    std::function<void()> onPress;
-
-    void onFocusChanged(bool focused) override {
-        focused_ = focused;
-        refresh();
-    }
-    void onThemeChanged() override {
-        refresh();
-        ui::Box::onThemeChanged();
-    }
-
-    // the ring first: the dot stays over it
-    void draw(NVGcontext* vg) const override {
-        if (focused_) {
-            const float ring = ui::theme().focusRingWidth;
-            nvgBeginPath(vg);
-            nvgCircle(vg, std::roundf(frame.width / 2), padding.top + kPicture / 2, kPicture / 2 + ring / 2 + 3);
-            nvgStrokeColor(vg, ui::nvgColor(ui::theme().focusRing));
-            nvgStrokeWidth(vg, ring);
-            nvgStroke(vg);
-        }
-        ui::Box::draw(vg);
-    }
-
-private:
-    void refresh() {
-        name_->color = focused_ ? ui::theme().text : ui::theme().textSecondary;
-        name_->markDirty();
-        markDirty();
-    }
-    bool focused_ = false;
-    ui::ImageView* picture_;
-    ui::Label* initial_;
-    NewDot* newDot_;
-    ui::Label* name_;
-};
-
-class ChannelsSource : public ui::DataSource {
-public:
-    explicit ChannelsSource(std::function<void(const youtube::Channel&)> open) : open_(std::move(open)) {}
-    int count() const override { return static_cast<int>(channels.size()); }
-    std::unique_ptr<ui::View> create() override { return std::make_unique<ChannelRound>(); }
-    void bind(ui::View& view, int index) override {
-        auto& round = static_cast<ChannelRound&>(view);
-        const youtube::Channel channel = channels[static_cast<std::size_t>(index)];
-        round.show(channel);
-        round.onPress = [open = open_, channel] { open(channel); };
-    }
-    std::vector<youtube::Channel> channels;
-
-private:
-    std::function<void(const youtube::Channel&)> open_;
-};
+RoundStyle rowStyle() {
+    RoundStyle style{};
+    style.picture = kPicture;
+    style.top = kRingRoom;
+    style.under = ui::theme().spacingS;
+    style.textWidth = kRoundWidth - 2 * ui::theme().spacingS;
+    style.nameSize = ui::theme().fontSmall;
+    style.initialSize = 44;
+    style.dotRight = 2;
+    return style;
+}
 
 // The account's channels for the row, those with the newest videos of `feed` first: the kept ones while fresh, else
 // asked (and kept kKeptSeconds). None when they cannot be had: the videos show without the row. Any thread.
@@ -201,11 +106,14 @@ public:
         row_->margin = {0, -(kRoundWidth - kPicture) / 2, 0, -(kRoundWidth - kPicture) / 2};
         row_->rememberFocus = true;  // Up from the videos comes back to the channel it left
         row_->visible = false;       // until there are channels to show
-        auto source = std::make_unique<ChannelsSource>([this, shared](const youtube::Channel& channel) {
-            const std::string id = channel.id;
-            const std::string name = channel.name;
-            later([shared, id, name] { openChannel(*shared, id, name); });
-        });
+        auto source = std::make_unique<ChannelsSource>(
+            rowStyle(),
+            [this, shared](const youtube::Channel& channel) {
+                const std::string id = channel.id;
+                const std::string name = channel.name;
+                later([shared, id, name] { openChannel(*shared, id, name); });
+            },
+            [this, shared] { later([this, shared] { openChannels(*shared, channels_->channels, local_); }); });
         channels_ = source.get();
         row_->setSource(std::move(source));
         grid_ = addVideoGrid(*column_);

@@ -14,6 +14,7 @@
 #include "ui/context.hpp"
 #include "ui/draw.hpp"
 #include "ui/halo.hpp"
+#include "ui/hints.hpp"
 #include "ui/i18n.hpp"
 
 namespace playtube::app {
@@ -550,9 +551,13 @@ ui::Grid* addVideoGrid(ui::Box& column) {
     grid->height = ui::SizeSpec::fill();
     grid->padding = ui::Insets::all(56);
     grid->margin = ui::Insets::all(-56);
-    // cards scroll under nothing: cut at the gap above the grid (the focused card's glow still fits)
-    grid->margin.top = -column.gap;
-    grid->padding.top = 56 - column.gap;
+    // cards scroll under nothing: cut at the gap above the grid (the focused card's glow still fits), no higher than
+    // the space between two rows, so that nothing of the row above shows
+    const float cut = std::max(0.0f, 56 - column.gap - grid->spacing);
+    grid->margin.top = -column.gap + cut;
+    grid->padding.top = 56 - column.gap - cut;
+    // the grid reaches 56 below the screen: the scroll ends with its last row whole above the hints
+    grid->padding.bottom = 56 + ui::kHintsReach;
     grid->clip = true;
     return grid;
 }

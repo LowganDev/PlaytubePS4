@@ -190,3 +190,49 @@ TEST_CASE("news: a video opened before a new profile's first feed leaves that fi
     CHECK_FALSE(again.channelHasNew("UC1", "Lofi Girl"));
     CHECK_FALSE(again.channelHasNew("UC2", "Chaîne 2"));
 }
+
+TEST_CASE("news: marking the channels as seen takes every channel's news, not the tab's, and is kept in the file") {
+    Dir dir;
+    std::ofstream(dir.path + "/news.json") << "{\"version\":1,\"seen\":[],\"channelSeen\":[\"older\"]}";
+    const std::vector<youtube::Video> feed{video("aaaaaaaaaaa", "C1", "One"), video("bbbbbbbbbbb", "C2", "Two"),
+                                           video("ccccccccccc", "", "Three")};
+    {
+        app::NewsTracker news(dir.path + "/news.json");
+        news.noteFeed(feed);
+        REQUIRE(news.channelHasNew("C1", "One"));
+        REQUIRE(news.channelHasNew("C3", "Three"));
+        const unsigned before = news.generation();
+        news.markChannelsSeen();
+        CHECK(news.generation() != before);
+        CHECK_FALSE(news.channelHasNew("C1", "One"));
+        CHECK_FALSE(news.channelHasNew("C2", "Two"));
+        CHECK_FALSE(news.channelHasNew("C3", "Three"));
+        CHECK(news.subscriptionsHaveNew());  // the tab was not visited
+    }
+    CHECK(test::readFile(dir.path + "/news.json").find("\"older\"") != std::string::npos);  // what was seen stays
+    app::NewsTracker again(dir.path + "/news.json");
+    std::vector<youtube::Video> later = feed;
+    later.insert(later.begin(), video("ddddddddddd", "C2", "Two"));
+    again.noteFeed(later);
+    CHECK_FALSE(again.channelHasNew("C1", "One"));
+    CHECK_FALSE(again.channelHasNew("C3", "Three"));
+    CHECK(again.channelHasNew("C2", "Two"));  // a video that came since
+}
+
+TEST_CASE("news: marking the channels as seen without a feed changes nothing") {
+    Dir dir;
+    const std::string old = "{\"version\":1,\"seen\":[\"old\"]}";  // a file of 1.7
+    std::ofstream(dir.path + "/news.json") << old;
+    {
+        app::NewsTracker news(dir.path + "/news.json");
+        const unsigned before = news.generation();
+        news.markChannelsSeen();
+        CHECK(news.generation() == before);
+    }
+    CHECK(test::readFile(dir.path + "/news.json") == old);
+    app::NewsTracker again(dir.path + "/news.json");
+    again.noteFeed(kFirst);
+    CHECK_FALSE(again.channelHasNew("UC1", "Lofi Girl"));  // its first feed is still taken as seen
+    again.noteFeed(kLater);
+    CHECK(again.channelHasNew("UC2", "Chaîne 2"));
+}

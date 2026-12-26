@@ -29,6 +29,21 @@ struct Engine::Impl {
     bool loaded = false;      // a file is loaded and no picture was shown yet
     bool diskCache = false;   // what is read ahead is kept on the disk (EngineOptions::cacheDir)
     bool shownFirst = false;  // FirstFrame sent for the current file
+    bool seeking = false;     // State::seeking, from mpv's events: a property read waits for its core, every frame
+    bool fileOver = false;    // played to its end: mpv has no position any more
+    static constexpr double kSilence = 0.5;
+    // a subtitle asked for while paused at a place mpv does not play from yet: read then, it would show only once
+    // play goes on (its address, "" none)
+    std::string subtitleDue;
+    // one came at such a place all the same (asked for before the pause or the jump): read again there if paused
+    static constexpr std::uint64_t kSubtitleAdded = 1;  // the reply to its command
+    bool subtitleUnread = false;
+    // one still on its way would be selected when it comes, over what was chosen since
+    void dropSubtitles() {
+        subtitleDue.clear();
+        mpv_abort_async_command(mpv, kSubtitleAdded);
+    }
+    double silentFrom = -1;  // the position the failed sound is missing from (-1: it is heard, or a jump was made)
     std::string error;
     double renderMs = 0;
     std::vector<std::uint8_t> aligned;  // the picture drawn on 64-byte rows, when the frame's are not
@@ -58,9 +73,9 @@ struct Engine::Impl {
         }
     }
 
-    double number(const char* name) const {
+    double number(const char* name, double missing = 0) const {
         double value = 0;
-        return mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : 0;
+        return mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : missing;
     }
     std::int64_t integer(const char* name) const {
         std::int64_t value = 0;
@@ -88,14 +103,21 @@ struct Engine::Impl {
         int value = 0;
         return mpv_get_property(mpv, name, MPV_FORMAT_FLAG, &value) >= 0 && value != 0;
     }
-    // the sound that failed is played out: mpv's sound stands still, or is gone, while the picture goes on (during a
-    // seek it has no position either)
-    bool soundEnded(double position) const {
-        if (!*soundFailed || flag("seeking")) {
+    // the sound that failed is played out: mpv's sound (`sound`, -1: none) stands still, or is gone, while the picture
+    // goes on for kSilence. Missing once says nothing: a jump may begin or end between two reads, and after it the
+    // sound starts with a later picture than the first
+    bool soundEnded(double position, double sound) {
+        if (fileOver) {
+            return *soundFailed;  // (its picture may have ended long before)
+        }
+        if (!*soundFailed || seeking || (sound > -1 && sound >= position - 1)) {
+            silentFrom = -1;
             return false;
         }
-        double sound = 0;
-        return mpv_get_property(mpv, "audio-pts", MPV_FORMAT_DOUBLE, &sound) < 0 || sound < position - 1;
+        if (silentFrom < 0 || position < silentFrom) {
+            silentFrom = position;
+        }
+        return position > silentFrom + kSilence;
     }
     std::string text(const char* name) const {
         char* value = mpv_get_property_string(mpv, name);
@@ -103,10 +125,10 @@ struct Engine::Impl {
         mpv_free(value);
         return out;
     }
-    void command(std::initializer_list<const char*> words) {
+    void command(std::initializer_list<const char*> words, std::uint64_t reply = 0) {
         std::vector<const char*> args(words);
         args.push_back(nullptr);
-        const int rc = mpv_command_async(mpv, 0, args.data());
+        const int rc = mpv_command_async(mpv, reply, args.data());
         if (rc < 0) {
             PF_LOG_WARN("mpv: %s failed: %s", args[0], mpv_error_string(rc));
         }
@@ -465,6 +487,7 @@ void Engine::open(const std::string& givenUrl, double startSeconds, const std::s
     std::string audioUrl = givenAudio;
     *impl_->readFailed = false;
     *impl_->soundFailed = false;
+    impl_->fileOver = false;
     if (impl_->readRange && !playlist) {
         const std::lock_guard<std::mutex> lock(impl_->rangedMutex);
         impl_->ranged.clear();
@@ -501,7 +524,16 @@ void Engine::open(const std::string& givenUrl, double startSeconds, const std::s
 }
 
 void Engine::addSubtitle(const std::string& url, bool select) {
-    impl_->command({"sub-add", url.c_str(), select ? "select" : "auto"});
+    if (!select) {  // only listed: it takes the place of none, and none takes its own
+        impl_->command({"sub-add", url.c_str(), "auto"});
+        return;
+    }
+    impl_->dropSubtitles();
+    if (impl_->seeking && impl_->flag("pause")) {
+        impl_->subtitleDue = url;
+        return;
+    }
+    impl_->command({"sub-add", url.c_str(), "select"}, Impl::kSubtitleAdded);
 }
 
 void Engine::setPaused(bool paused) {
@@ -511,6 +543,7 @@ void Engine::setPaused(bool paused) {
 
 void Engine::seekTo(double seconds) {
     ++*impl_->jumps;
+    impl_->silentFrom = -1;
     const std::string target = std::to_string(seconds);
     impl_->command({"seek", target.c_str(), "absolute"});
 }
@@ -536,6 +569,8 @@ double Engine::speed() const {
 }
 
 void Engine::setSubtitleTrack(int mpvId) {
+    impl_->dropSubtitles();
+    impl_->subtitleUnread = false;
     mpv_set_property_string(impl_->mpv, "sid", mpvId > 0 ? std::to_string(mpvId).c_str() : "no");
 }
 
@@ -545,6 +580,8 @@ Engine::State Engine::state() const {
     s.duration = impl_->number("duration");
     s.paused = impl_->flag("pause");
     s.buffering = impl_->flag("paused-for-cache");
+    s.seeking = impl_->seeking;
+    s.soundPosition = impl_->number("audio-pts", -1);
     s.loadedUntil = impl_->number("demuxer-cache-time");
     s.loadedToEnd = impl_->diskCache && impl_->loadedToEnd();
     s.subtitleTrack = static_cast<int>(impl_->integer("sid"));
@@ -552,7 +589,7 @@ Engine::State Engine::state() const {
     s.speed = impl_->number("speed");
     s.error = impl_->error;
     s.readFailed = *impl_->readFailed;
-    s.soundEnded = impl_->soundEnded(s.position);
+    s.soundEnded = impl_->soundEnded(s.position, s.soundPosition);
     return s;
 }
 
@@ -566,6 +603,8 @@ std::vector<EngineEvent> Engine::drainEvents() {
         case MPV_EVENT_COMMAND_REPLY:
             if (event->error < 0) {
                 PF_LOG_WARN("mpv: a command failed: %s", mpv_error_string(event->error));
+            } else if (event->reply_userdata == Impl::kSubtitleAdded) {
+                impl_->subtitleUnread = impl_->seeking;  // (as it was then: mpv's events come in order)
             }
             break;
         case MPV_EVENT_LOG_MESSAGE: {
@@ -582,16 +621,27 @@ std::vector<EngineEvent> Engine::drainEvents() {
             }
             break;
         }
+        case MPV_EVENT_START_FILE:
+        case MPV_EVENT_SEEK:
+            impl_->seeking = true;
+            impl_->fileOver = false;
+            impl_->silentFrom = -1;  // (the end of the jump may be in the queue too)
+            break;
         case MPV_EVENT_FILE_LOADED:
             impl_->loaded = true;
             impl_->pending.push_back(EngineEvent::FileLoaded);
             break;
         case MPV_EVENT_PLAYBACK_RESTART:
+            impl_->seeking = false;
             impl_->pending.push_back(EngineEvent::Seeked);
             break;
         case MPV_EVENT_END_FILE: {
+            impl_->seeking = false;
+            impl_->subtitleDue.clear();
+            impl_->subtitleUnread = false;
             const auto* end = static_cast<mpv_event_end_file*>(event->data);
             if (end->reason == MPV_END_FILE_REASON_EOF) {
+                impl_->fileOver = true;
                 impl_->pending.push_back(EngineEvent::EndOfFile);
             } else if (end->reason == MPV_END_FILE_REASON_ERROR) {
                 impl_->error = mpv_error_string(end->error);
@@ -603,6 +653,16 @@ std::vector<EngineEvent> Engine::drainEvents() {
         default:
             break;
         }
+    }
+    if (!impl_->seeking) {
+        if (!impl_->subtitleDue.empty()) {
+            const std::string due = impl_->subtitleDue;
+            addSubtitle(due, true);
+        } else if (impl_->subtitleUnread && impl_->flag("pause")) {
+            // another track and back reads it again, in one go: no picture is drawn in between
+            mpv_command_string(impl_->mpv, "no-osd cycle sid up; no-osd cycle sid down");
+        }
+        impl_->subtitleUnread = false;
     }
     std::vector<EngineEvent> out;
     out.swap(impl_->pending);

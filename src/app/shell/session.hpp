@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -111,6 +112,7 @@ public:
     // The player's repeat button. Here and not in a player: each video of a list is a player of its own, and the
     // choice goes with the user from one to the next. Off again when the player is left; not kept across a restart.
     RepeatMode repeat = RepeatMode::Off;
+    std::mt19937 random{std::random_device{}()};  // Shuffle's order (a test seeds it)
     bool repeatReplaying = false;  // Once: what plays is on its second time round
     void stopRepeat() {
         repeat = RepeatMode::Off;

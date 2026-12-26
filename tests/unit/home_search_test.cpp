@@ -1,14 +1,19 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "app/shell/cards.hpp"
 #include "app/shell/screens.hpp"
+#include "app/shell/screensaver.hpp"
 #include "app/shell/video_pages.hpp"
 #include "support/shell_harness.hpp"
+#include "ui/hints.hpp"
 #include "ui/image_view.hpp"
+#include "ui/widgets.hpp"
 
 using namespace playtube;
 using namespace playtube::test;
@@ -352,4 +357,268 @@ TEST_CASE("DeArrow on: cards show its titles and thumbnails; off (the default): 
     }
     CHECK(dearrowPicture);  // its picture (WebP), YouTube's kept as the fallback
     app::setBrandingSource({});
+}
+
+namespace {
+
+// the label the hints bar shows for the touchpad, empty when it shows none
+std::string touchpadHint(Shell& shell) {
+    ui::FocusManager& focus = shell.application->focus();
+    for (const ui::HintItem& item : ui::hintItems(focus.actionChain(), false, false)) {
+        if (item.glyphs.front() == Action::Touchpad) {
+            return item.label;
+        }
+    }
+    return {};
+}
+
+// the text editor (the keyboard, where there is no system one) over the search field
+bool keyboardOpen(Shell& shell) {
+    return shell.application->hasModal() && shell.application->root().children().back()->name == "editor";
+}
+
+void type(Shell& shell, const std::string& text) {
+    Event event;
+    event.type = Event::Type::Text;
+    event.text = text;
+    shell.application->handle(event);
+}
+
+// the touchpad, then nothing: no keyboard, no hint, the same screen
+void checkTouchpadDoesNothing(Shell& shell) {
+    ui::Screen* before = shell.application->top();
+    const std::size_t depth = shell.application->depth();
+    REQUIRE_FALSE(shell.application->hasModal());
+    CHECK(touchpadHint(shell).empty());
+    shell.press(Action::Touchpad);
+    shell.frames(5);
+    CHECK_FALSE(shell.application->hasModal());
+    CHECK(shell.application->top() == before);
+    CHECK(shell.application->depth() == depth);
+}
+
+}  // namespace
+
+TEST_CASE("touchpad: from the home, the search opens with its keyboard") {
+    Shell shell;
+    open(shell, app::Tab::Home);
+    CHECK(touchpadHint(shell) == "Search");
+    shell.press(Action::Touchpad);
+    shell.frames(5);
+    REQUIRE(keyboardOpen(shell));
+    CHECK(shell.application->depth() == 1);
+    const int before = searches(shell);  // the home's rows are searches too
+    type(shell, "lofi");
+    shell.press(Action::Confirm);
+    shell.frames(10);
+    CHECK_FALSE(shell.application->hasModal());
+    CHECK(searches(shell) == before + 1);
+    auto* field = findView<ui::TextField>(shell.application->root());
+    REQUIRE(field != nullptr);
+    CHECK(field->value() == "lofi");
+}
+
+TEST_CASE("touchpad: from a pushed page, the search replaces it") {
+    Shell shell;
+    open(shell, app::Tab::Home);
+    app::openChannel(shell.session, "UCSJ4gkVC6NrvII8umztf0Ow");
+    shell.frames(10);
+    REQUIRE(shell.application->depth() == 2);
+    CHECK(touchpadHint(shell) == "Search");
+    shell.press(Action::Touchpad);
+    shell.frames(5);
+    CHECK(keyboardOpen(shell));
+    CHECK(shell.application->depth() == 1);
+    CHECK(findView<ui::TextField>(shell.application->root()) != nullptr);
+}
+
+TEST_CASE("touchpad: on the search, from far down the results; cancelled, the results stay") {
+    Shell shell;
+    open(shell, app::Tab::Search);
+    auto* field = findView<ui::TextField>(shell.application->root());
+    REQUIRE(field != nullptr);
+    REQUIRE(shell.application->focus().focus(field));
+    typeText(shell, "lofi");
+    shell.frames(10);
+    for (int i = 0; i < 6; ++i) {
+        shell.press(Action::Down);
+    }
+    REQUIRE(shell.application->focus().focused() != field);
+    const int asked = searches(shell);
+    shell.press(Action::Touchpad);
+    shell.frames(5);
+    REQUIRE(keyboardOpen(shell));
+    CHECK(shows(*shell.application, "lofi|"));  // the current text
+    CHECK(findView<ui::TextField>(shell.application->root()) == field);  // the same page
+    shell.press(Action::Back);
+    shell.frames(5);
+    CHECK_FALSE(shell.application->hasModal());
+    CHECK(shell.application->focus().focused() == field);
+    CHECK(field->value() == "lofi");
+    CHECK(cards(shell) > 0);
+    CHECK(searches(shell) == asked);
+}
+
+TEST_CASE("touchpad: nothing while a dialog is open, nor on a held press's repeats") {
+    Shell shell;
+    open(shell, app::Tab::Search);
+    pressAnywhere(shell, "Filters");
+    REQUIRE(shell.application->hasModal());
+    ui::Screen* before = shell.application->top();
+    shell.press(Action::Touchpad);
+    CHECK_FALSE(keyboardOpen(shell));
+    CHECK(shell.application->top() == before);
+    CHECK(touchpadHint(shell).empty());
+    shell.press(Action::Back);
+    REQUIRE_FALSE(shell.application->hasModal());
+
+    shell.hold(Action::Touchpad);
+    REQUIRE(keyboardOpen(shell));
+    shell.press(Action::Back);
+    shell.repeat(Action::Touchpad);
+    CHECK_FALSE(shell.application->hasModal());
+    shell.release(Action::Touchpad);
+    shell.press(Action::Touchpad);
+    CHECK(keyboardOpen(shell));
+}
+
+TEST_CASE("touchpad: the screensaver only wakes") {
+    Shell shell;
+    open(shell, app::Tab::Home);
+    ui::Screen* before = shell.application->top();
+    shell.application->showModal(app::makeScreensaver(shell.session));
+    shell.press(Action::Touchpad);
+    CHECK_FALSE(shell.application->hasModal());
+    CHECK(shell.application->top() == before);
+}
+
+TEST_CASE("touchpad: nothing in the player") {
+    Shell shell;
+    shell.youtube.servePlayableMedia();
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140, 18}));
+    open(shell, app::Tab::Home);
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(shell.application->depth() == 2);
+    checkTouchpadDoesNothing(shell);
+}
+
+TEST_CASE("touchpad: nothing in the first-launch setup, its topics included, nor at the sign-in") {
+    Shell shell;
+    shell.application->replace(app::makeSetup(shell.session));
+    shell.frames(10);
+    checkTouchpadDoesNothing(shell);
+    pressAnywhere(shell, "Continue");
+    pressAnywhere(shell, "Local account");
+    shell.frames(5);
+    pressAnywhere(shell, "Home topics");
+    shell.frames(5);
+    REQUIRE(shell.application->depth() == 2);
+    checkTouchpadDoesNothing(shell);
+
+    open(shell, app::Tab::Home);
+    app::openSignIn(shell.session, {});
+    shell.frames(5);
+    REQUIRE(shell.application->depth() == 2);
+    checkTouchpadDoesNothing(shell);
+}
+
+namespace {
+
+youtube::Video emptyPlaylist(Shell& shell) {
+    shell.youtube.setPlaylist("{}");
+    youtube::Video playlist;
+    playlist.playlist = true;
+    playlist.id = "PLaklDK5Yxuss";
+    playlist.title = "Lofi House 2026";
+    return playlist;
+}
+
+// the home, the focus on one of its cards
+ui::View* focusACard(Shell& shell) {
+    open(shell, app::Tab::Home);
+    for (int i = 0; i < 4; ++i) {
+        shell.press(Action::Down);
+        if (dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr) {
+            break;
+        }
+    }
+    ui::View* card = shell.application->focus().focused();
+    REQUIRE(dynamic_cast<app::VideoCard*>(card) != nullptr);
+    return card;
+}
+
+// nothing of the page below answers: not its cards, its tab keys nor the arrows
+void checkNothingBelowActs(Shell& shell) {
+    ui::Screen* page = shell.application->top();
+    const std::size_t depth = shell.application->depth();
+    const ui::View* before = shell.application->focus().focused();
+    for (const Action action : {Action::Confirm, Action::L1, Action::R1, Action::Context, Action::Options,
+                                Action::Up, Action::Down, Action::Left, Action::Right}) {
+        shell.send(Event::Type::ActionDown, action);
+        shell.send(Event::Type::ActionUp, action);
+        CHECK(shell.application->top() == page);
+        CHECK(shell.application->depth() == depth);
+        CHECK_FALSE(shell.application->hasModal());
+        CHECK(shell.application->focus().focused() == before);  // the arrows move nothing down there
+    }
+}
+
+}  // namespace
+
+TEST_CASE("touchpad: a page with nothing to focus has it, and nothing of the page below acts") {
+    Shell shell;
+    ui::View* card = focusACard(shell);
+    app::openPlaylist(shell.session, emptyPlaylist(shell));
+    shell.frames(10);
+    REQUIRE(shell.application->depth() == 2);
+    CHECK(touchpadHint(shell) == "Search");
+    checkNothingBelowActs(shell);
+    shell.press(Action::Back);
+    REQUIRE(shell.application->depth() == 1);
+    CHECK(shell.application->focus().focused() == card);
+
+    app::openPlaylist(shell.session, emptyPlaylist(shell));
+    shell.frames(10);
+    shell.press(Action::Touchpad);
+    shell.frames(5);
+    CHECK(keyboardOpen(shell));
+    CHECK(shell.application->depth() == 1);
+}
+
+TEST_CASE("touchpad: a dialog over a page with nothing to focus, then closed") {
+    Shell shell;
+    focusACard(shell);
+    app::openPlaylist(shell.session, emptyPlaylist(shell));
+    shell.frames(10);
+    shell.application->showModal(ui::makeDialog("A dialog", "", {{"OK", [] {}}}));
+    shell.press(Action::Touchpad);
+    CHECK_FALSE(keyboardOpen(shell));
+    shell.press(Action::Back);
+    REQUIRE_FALSE(shell.application->hasModal());
+    CHECK(touchpadHint(shell) == "Search");
+    checkNothingBelowActs(shell);
+    shell.press(Action::Touchpad);
+    shell.frames(5);
+    CHECK(keyboardOpen(shell));
+}
+
+TEST_CASE("touchpad: a page still loading has it, and its content takes the focus when it arrives") {
+    Shell shell;
+    focusACard(shell);
+    shell.session.synchronous = false;  // the answer waits for a frame
+    app::openChannel(shell.session, "UCSJ4gkVC6NrvII8umztf0Ow");
+    ui::Screen* page = shell.application->top();
+    CHECK(touchpadHint(shell) == "Search");
+    checkNothingBelowActs(shell);
+    const auto inPage = [&] {
+        ui::View* focused = shell.application->focus().focused();
+        return focused != nullptr && focused != page && page->containsPointer(focused);
+    };
+    for (int i = 0; i < 300 && !inPage(); ++i) {
+        shell.frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(inPage());
+    shell.session.synchronous = true;
 }

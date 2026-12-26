@@ -31,11 +31,6 @@ Button::Button(std::string text, std::function<void()> onPress) : Box(Axis::Row)
 
 void Button::setText(std::string text) { label_->setText(std::move(text)); }
 
-void Button::setPrimary(bool primary) {
-    primary_ = primary;
-    refresh();
-}
-
 void Button::setDestructive(bool destructive) {
     destructive_ = destructive;
     refresh();
@@ -52,11 +47,10 @@ void Button::onThemeChanged() {
 }
 
 void Button::refresh() {
-    const bool lit = focused_ || primary_;
     const bool red = focused_ && destructive_;
-    background = red ? theme().error : lit ? theme().controlFocused : theme().control;
-    label_->color = red ? Color{0xFF, 0xFF, 0xFF, 0xFF} : lit ? theme().onAccent : theme().text;
-    label_->style.weight = lit ? FontWeight::SemiBold : FontWeight::Regular;
+    background = red ? theme().error : focused_ ? theme().controlFocused : theme().control;
+    label_->color = red ? Color{0xFF, 0xFF, 0xFF, 0xFF} : focused_ ? theme().onAccent : theme().text;
+    label_->style.weight = focused_ ? FontWeight::SemiBold : FontWeight::Regular;
     label_->markDirty();
 }
 
@@ -110,26 +104,28 @@ TextField::TextField(std::string placeholder, platform::TextInputRequest request
     label_ = add<Label>(placeholder_, FontStyle{theme().fontBody, FontWeight::Regular});
     label_->width = SizeSpec::fill();
     refresh();
-    bind(platform::Action::Confirm, tr("ui.edit"), [this] {
-        Application* app = Application::current();
-        if (app == nullptr) {
-            return false;
+    bind(platform::Action::Confirm, tr("ui.edit"), [this] { return edit(); });
+}
+
+bool TextField::edit() {
+    Application* app = Application::current();
+    if (app == nullptr) {
+        return false;
+    }
+    platform::TextInputRequest request = request_;
+    request.initial = value_;
+    app->requestText(request, [this, alive = std::weak_ptr<bool>(alive_)](std::optional<std::string> text) {
+        if (alive.expired()) {
+            return;
         }
-        platform::TextInputRequest request = request_;
-        request.initial = value_;
-        app->requestText(request, [this, alive = std::weak_ptr<bool>(alive_)](std::optional<std::string> text) {
-            if (alive.expired()) {
-                return;
+        if (text) {
+            setValue(*text);
+            if (onChange_) {
+                onChange_(value_);
             }
-            if (text) {
-                setValue(*text);
-                if (onChange_) {
-                    onChange_(value_);
-                }
-            }
-        });
-        return true;
+        }
     });
+    return true;
 }
 
 void TextField::setValue(std::string value) {

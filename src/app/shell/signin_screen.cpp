@@ -19,6 +19,7 @@ namespace {
 class SignInScreen : public ShellScreen {
 public:
     SignInScreen(AppSession& session, std::function<void()> done) : ShellScreen(session), done_(std::move(done)) {
+        noSearchShortcut();
         auto* column = add<ui::Box>(ui::Axis::Column);
         column->width = ui::SizeSpec::fill();
         column->padding = {120, 160, 0, 160};

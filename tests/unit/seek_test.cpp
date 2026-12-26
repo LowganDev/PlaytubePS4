@@ -6,7 +6,7 @@ using playtube::player::jumpStep;
 using playtube::player::SeekHold;
 using playtube::player::seekStep;
 
-// issue #24: Left / Right fine enough to find a moment, faster the longer they are held
+// Left / Right fine enough to find a moment, faster the longer they are held
 TEST_CASE("seek: Left / Right move 2 s a press, then 10, 30 and 60 s once held 2, 4 and 6 s") {
     CHECK(seekStep(0) == 2);
     CHECK(seekStep(1999) == 2);

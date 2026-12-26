@@ -508,6 +508,15 @@ void drawIconShape(NVGcontext* vg, Icon icon, float size, float strokePx, Color 
         nvgFillColor(vg, nvgColor(color));
         nvgFill(vg);
         break;
+    case Icon::Grid:
+        nvgBeginPath(vg);
+        for (const float y : {4.0f, 13.5f}) {
+            nvgRoundedRect(vg, 4, y, 6.5f, 6.5f, 1);
+            nvgRoundedRect(vg, 13.5f, y, 6.5f, 6.5f, 1);
+        }
+        nvgStrokeColor(vg, nvgColor(color));
+        nvgStroke(vg);
+        break;
     }
     nvgRestore(vg);
 }

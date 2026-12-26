@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.9.0 (2026-12-26)
+
+### Features
+
+- Subscriptions: a round "All" at the start of the row opens a page with every channel you follow.
+  (requested by @jinzaikoza-maker)
+- On that page, "Mark all as seen" clears the dots of every channel at once. (requested by @jinzaikoza-maker)
+- Shuffle, next to Play all in playlists and Downloads groups. With repeat on, the same mixed order plays again.
+  (requested by @jinzaikoza-maker)
+- The touchpad opens the search and its keyboard, except while a video plays. (requested by @jinzaikoza-maker)
+
+### Improvements
+
+- Going down a page of videos now moves by whole rows: no more row cut in half at the top.
+  (requested by @jinzaikoza-maker)
+- Play all and a channel's latest video button look like the others and take your colour only while selected.
+  (requested by @jinzaikoza-maker)
+
+### Fixes
+
+- The picture could stand still without the loading spinner, for example during a network cut.
+- During a network cut, a jump inside what was already loaded could end on an error instead of playing on.
+- Captions turned off or changed while they were still loading could come back.
+- A caption chosen on a paused video, just after a jump, could stay hidden until playing again.
+
 ## 1.8.1 (2026-12-23)
 
 ### Improvements

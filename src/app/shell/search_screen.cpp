@@ -72,6 +72,13 @@ public:
         showRecent();
     }
 
+    void searchKeyboard() override {
+        if (ui::Application* app = ui::Application::current()) {
+            app->focus().focus(field_);  // where the focus stays when the keyboard is cancelled
+            field_->edit();
+        }
+    }
+
 private:
     // the recent searches under the field while nothing is searched
     void showRecent() {

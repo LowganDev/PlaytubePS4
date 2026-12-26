@@ -231,10 +231,10 @@ TEST_CASE("icon button: icon strip for review" * doctest::skip(std::getenv("PLAY
     playtube::render::destroySoftwareCanvas(vg);
 }
 
-TEST_CASE("icons: each category icon draws ink inside its square") {
+TEST_CASE("icons: each category icon, and the grid, draws ink inside its square") {
     using playtube::ui::Icon;
     Canvas c;
-    for (const Icon icon : {Icon::Palette, Icon::Home, Icon::SkipForward, Icon::Person, Icon::Info}) {
+    for (const Icon icon : {Icon::Palette, Icon::Home, Icon::SkipForward, Icon::Person, Icon::Info, Icon::Grid}) {
         CAPTURE(static_cast<int>(icon));
         c.surface.clear(0, 0, 0, 255);
         nvgBeginFrame(c.vg, 200, 200, 1);

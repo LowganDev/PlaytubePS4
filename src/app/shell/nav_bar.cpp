@@ -9,6 +9,7 @@
 
 #include "app/shell/chrome.hpp"
 #include "app/shell/clock.hpp"
+#include "app/shell/screen.hpp"
 #include "app/shell/screens.hpp"
 #include "core/utf.hpp"
 #include "ui/application.hpp"
@@ -282,6 +283,31 @@ void ReloadButton::draw(NVGcontext* vg) const {
 void openTab(AppSession& session, Tab tab) {
     if (ui::Application* app = ui::Application::current()) {
         app->replace(makeTab(session, tab));
+    }
+}
+
+ShellScreen::ShellScreen(AppSession& session) : session_(session) {
+    bind(
+        platform::Action::Touchpad, ui::tr("shell.search_hint"),
+        [this] {
+            if (!searchAllowed()) {
+                return false;
+            }
+            if (ui::Application* app = ui::Application::current(); app != nullptr && !app->repeating()) {
+                searchKeyboard();
+            }
+            return true;
+        },
+        [this] { return searchAllowed(); });
+}
+
+void ShellScreen::searchKeyboard() {
+    AppSession& session = session_;  // this screen goes with openTab
+    openTab(session, Tab::Search);
+    if (ui::Application* app = ui::Application::current()) {
+        if (auto* search = dynamic_cast<ShellScreen*>(app->top())) {
+            search->searchKeyboard();
+        }
     }
 }
 

@@ -14,14 +14,19 @@ add_executable(fake_youtube support/fake_youtube_main.cpp)
 target_link_libraries(fake_youtube PRIVATE playtube_test_support)
 playtube_set_warnings(fake_youtube)
 target_link_libraries(playtube_tests PRIVATE playtube_test_support stb)
-add_test(NAME unit COMMAND playtube_tests)
+# the player's cases wait on videos that play, several minutes in all: a test of their own, the others in the first
+add_test(NAME unit COMMAND playtube_tests "--test-case-exclude=player:*")
+add_test(NAME unit_player COMMAND playtube_tests "--test-case=player:*")
 
 
 set(PLAYTUBE_HEADLESS_ENV "SDL_VIDEODRIVER=offscreen;MESA_LOADER_DRIVER_OVERRIDE=llvmpipe")
+# For the starts without the fake YouTube: every request goes to a closed local port, so no real host is asked.
+set(PLAYTUBE_NO_HOSTS_ENV "http_proxy=http://127.0.0.1:9;https_proxy=http://127.0.0.1:9;no_proxy=;NO_PROXY=")
 add_test(NAME app_smoke COMMAND playtube --hidden --frames 5 --data-dir ${CMAKE_BINARY_DIR}/test-data/smoke)
 add_test(NAME setup_kept COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/setup_kept.sh $<TARGET_FILE:playtube>
          ${CMAKE_BINARY_DIR}/test-data/setup-kept)
-set_tests_properties(app_smoke setup_kept PROPERTIES ENVIRONMENT "${PLAYTUBE_HEADLESS_ENV}" TIMEOUT 60)
+set_tests_properties(app_smoke setup_kept PROPERTIES
+    ENVIRONMENT "${PLAYTUBE_HEADLESS_ENV};${PLAYTUBE_NO_HOSTS_ENV}" TIMEOUT 60)
 
 add_test(NAME ui_gallery
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/ui/run.sh $<TARGET_FILE:playtube> $<TARGET_FILE:playtube_imgdiff>
@@ -67,7 +72,8 @@ set_tests_properties(ui_player PROPERTIES TIMEOUT 180)
 # no usable data folder: the app still starts (nothing is saved) instead of quitting
 add_test(NAME app_without_data_folder
     COMMAND playtube --hidden --frames 5 --data-dir /dev/null/playtube)
-set_tests_properties(app_without_data_folder PROPERTIES ENVIRONMENT "${PLAYTUBE_HEADLESS_ENV}" TIMEOUT 60)
+set_tests_properties(app_without_data_folder PROPERTIES
+    ENVIRONMENT "${PLAYTUBE_HEADLESS_ENV};${PLAYTUBE_NO_HOSTS_ENV}" TIMEOUT 60)
 
 # a test script without an output folder would write its screenshots to "/": refused before anything starts
 add_test(NAME cli_test_output_required

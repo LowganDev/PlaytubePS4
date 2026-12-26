@@ -27,6 +27,12 @@ TEST_CASE("channel: □ on a search result opens its channel page with its video
     CHECK(shows(*shell.application, "Lofi Girl"));
     CHECK(showsSomewhere(*shell.application, "@LofiGirl"));
     CHECK(shows(*shell.application, "Play the latest video"));
+    ui::View* latest = findPressable(shell.application->root(), "Play the latest video");
+    REQUIRE(latest != nullptr);
+    shell.press(Action::Right);
+    REQUIRE(shell.application->focus().focused() != latest);
+    const ui::Color plain = ui::theme().control;  // the accent is the focus's alone
+    CHECK((latest->background.r == plain.r && latest->background.g == plain.g && latest->background.b == plain.b));
     CHECK(shows(*shell.application, "8h of halloween lofi spooky ambience to get chills to"));  // emoji left out
     shell.press(Action::Back);
     CHECK(findView<ui::TextField>(shell.application->root()) != nullptr);  // back on the search

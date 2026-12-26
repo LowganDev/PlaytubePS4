@@ -14,7 +14,8 @@ public:
     bool focus(View* view);
     bool move(Direction direction);
     void forget(View* view);
-    // Bindings of the focused view and its ancestors up to (and including) the scope, innermost first
+    // Bindings of the focused view and its ancestors up to (and including) the scope, innermost first; the scope's
+    // own when the focus is not inside it
     std::vector<const ActionBinding*> actionChain() const;
     // Runs the first binding for `action`; directions without a binding move the focus.
     bool dispatch(platform::Action action);

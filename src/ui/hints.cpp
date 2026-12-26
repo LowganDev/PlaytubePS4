@@ -214,9 +214,9 @@ std::vector<HintItem> hintItems(const std::vector<const ActionBinding*>& chain, 
     addOne(items, chain, Action::Options);
     addOne(items, chain, Action::Context);
     addPair(items, chain, Action::L1, Action::R1);
+    addOne(items, chain, Action::Touchpad);  // the search: beside the tabs, another way to move between pages
     addPair(items, chain, Action::L2, Action::R2);
     addOne(items, chain, Action::Menu);
-    addOne(items, chain, Action::Touchpad);
     if (const auto back = labelOf(chain, Action::Back)) {  // the screen's own back, when it shows
         if (!back->empty()) {
             items.push_back({{Action::Back}, *back});

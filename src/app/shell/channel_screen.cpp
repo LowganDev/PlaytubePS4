@@ -64,7 +64,6 @@ public:
                 openVideo(session_, latest_);
             }
         });
-        play_->setPrimary(true);
         play_->visible = false;
         // the channel's tabs: its videos (shown first), Shorts and lives in the grid below; its playlists pushed
         buttons_->add<ui::Button>(ui::tr("channel.videos"), [this] { later([this] { showTab(youtube::ChannelTab::Videos); }); });

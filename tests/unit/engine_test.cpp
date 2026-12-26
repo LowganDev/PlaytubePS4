@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "player/engine.hpp"
+#include "support/fake_server.hpp"
+#include "support/files.hpp"
 
 using namespace playtube;
 
@@ -237,30 +239,29 @@ TEST_CASE("the engine plays faster at a higher speed, within 0.5 to 2") {
 namespace {
 // the clip with "Bonjour" at 1 s: how many pixels of the bottom third differ from the same picture without it
 int subtitlePixels(const player::EngineOptions& base) {
-    const auto frameAt = [](player::EngineOptions options, bool withSubtitle) {
-        options.audioOutput = "null";
-        auto engine = player::Engine::create(options, [] {});
-        REQUIRE(engine != nullptr);
-        engine->load(kClip, 1.0);
-        player::VideoFrame frame;
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(8);
-        bool added = false;
-        while (std::chrono::steady_clock::now() < end) {
-            for (player::EngineEvent e : engine->drainEvents()) {
-                if (e == player::EngineEvent::FileLoaded && withSubtitle && !added) {
-                    engine->addSubtitle(kSubtitle, true);
-                    added = true;
-                }
-            }
-            engine->setPaused(true);
-            engine->renderIfDue(frame);
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
-        return frame;
-    };
-    const player::VideoFrame plain = frameAt(base, false);
-    const player::VideoFrame shown = frameAt(base, true);
+    Pump pump(false, base);
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(kClip, 1.0);
+    pump.engine->setPaused(true);
+    REQUIRE(pump.until(8000, [&] {
+        return pump.saw(player::EngineEvent::FirstFrame) && pump.saw(player::EngineEvent::Seeked);
+    }));
+    const player::VideoFrame plain = pump.frame;
+    pump.engine->addSubtitle(kSubtitle, true);
+    REQUIRE(pump.until(8000, [&] {
+        const auto tracks = pump.engine->tracks();
+        return std::any_of(tracks.begin(), tracks.end(), [](const auto& t) { return !t.audio && t.selected; });
+    }));
+    // a paused picture is not always drawn again once the track is there: a jump to where it stands draws it
+    pump.events.clear();
+    pump.engine->seekTo(1.0);
+    // without the subtitle in any picture, the count below is 0
+    pump.until(8000, [&] { return pump.saw(player::EngineEvent::Seeked) && pump.frame.pixels != plain.pixels; });
+    const player::VideoFrame shown = pump.frame;
     REQUIRE(plain.pixels.size() == shown.pixels.size());
+    // the same video picture: above the subtitle nothing moved
+    const auto above = static_cast<std::ptrdiff_t>(plain.width * (plain.height * 2 / 3) * 4);
+    CHECK(std::equal(plain.pixels.begin(), plain.pixels.begin() + above, shown.pixels.begin()));
     int changed = 0;
     for (int y = plain.height * 2 / 3; y < plain.height; ++y) {
         for (int x = 0; x < plain.width; ++x) {
@@ -615,4 +616,232 @@ TEST_CASE("the separate sound stops coming at a jump: the picture goes on from t
     jumped = true;
     CHECK(pump.until(8000, [&] { return pump.engine->state().position > 13; }));
     CHECK(pump.engine->state().soundEnded);
+}
+
+TEST_CASE("a subtitle asked for at a jump whose sound is late: shown once the sound came, though paused") {
+    std::atomic<bool> held{false};
+    SeparateSound files;
+    files.soundCut = 0;  // every request of the sound
+    player::EngineOptions options = files.options([&held](int) {
+        for (int i = 0; i < 1000 && held; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return player::RangeRead::Done;
+    });
+    options.fontsDir = std::string(PLAYTUBE_SOURCE_DIR) + "/resources/fonts";
+    std::atomic<bool> sent{false};
+    test::FakeServer server{test::TlsMode::CaSigned};
+    server.http().Get("/slow", [&sent](const httplib::Request&, httplib::Response& response) {
+        for (int i = 0; i < 500 && !sent; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        response.set_content(fileBytes(kSubtitle), "text/vtt");
+    });
+    server.start();
+    options.caFile = test::fixturePath("tls/ca.crt");
+    std::string first = kSubtitle;
+    const std::string other = "WEBVTT\n\n00:00.000 --> 00:03.000\nBonsoir\n";
+    bool pausedAfter = false;
+    bool off = false;
+    bool another = false;
+    int listed = 1;
+    SUBCASE("paused first") {}
+    SUBCASE("paused first, turned off meanwhile") {
+        off = true;
+        listed = 0;
+    }
+    SUBCASE("asked for first, then paused") { pausedAfter = true; }
+    SUBCASE("asked for first, then paused, turned off meanwhile") { pausedAfter = off = true; }
+    SUBCASE("asked for first, then paused, turned off while it was on its way") {
+        pausedAfter = off = true;
+        first = server.baseUrl() + "/slow";
+        listed = 0;
+    }
+    SUBCASE("asked for first, then paused, another chosen meanwhile") {
+        pausedAfter = another = true;
+        listed = 2;
+    }
+    SUBCASE("asked for first, then paused, another chosen while it was on its way") {
+        pausedAfter = another = true;
+        first = server.baseUrl() + "/slow";
+    }
+    CAPTURE(pausedAfter);
+    CAPTURE(off);
+    CAPTURE(another);
+    CAPTURE(first);
+    Pump pump(false, options);
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(files.picture, 10, files.audio);
+    pump.engine->setPaused(true);
+    REQUIRE(pump.until(8000, [&] {
+        return pump.saw(player::EngineEvent::FirstFrame) && pump.saw(player::EngineEvent::Seeked);
+    }));
+    held = true;
+    pump.events.clear();
+    const player::VideoFrame before = pump.frame;
+    pump.engine->seekTo(1);  // (before play goes on: no picture of the old place comes in between)
+    pump.engine->setPaused(!pausedAfter);
+    const bool arrived = pump.until(8000, [&] { return pump.frame.pixels != before.pixels; });
+    const player::VideoFrame plain = pump.frame;
+    const bool waits = !pump.saw(player::EngineEvent::Seeked);
+    pump.engine->addSubtitle(first, true);
+    pump.until(500, [] { return false; });
+    pump.engine->setPaused(true);
+    if (another) {
+        pump.engine->addSubtitle("memory://" + other, true);
+    } else if (off) {
+        pump.engine->setSubtitleTrack(0);
+    }
+    sent = true;
+    held = false;
+    REQUIRE(arrived);
+    REQUIRE(waits);
+    bool drawn = false;
+    bool gone = false;
+    pump.until(1500, [&] {
+        gone = gone || (drawn && pump.frame.pixels == plain.pixels);
+        drawn = drawn || pump.frame.pixels != plain.pixels;
+        return false;
+    });
+    CHECK(pump.saw(player::EngineEvent::Seeked));
+    CHECK(drawn == !off);
+    CHECK_FALSE(gone);  // once there, it does not go and come back
+    CHECK(pump.engine->state().paused);
+    int subtitles = 0;
+    std::string selected;
+    for (const player::Engine::Track& track : pump.engine->tracks()) {
+        subtitles += track.audio ? 0 : 1;
+        selected = !track.audio && track.selected ? track.title : selected;
+    }
+    CHECK(subtitles == listed);
+    CHECK(selected == (off ? "" : another ? other : "one.vtt"));
+}
+
+TEST_CASE("a subtitle turned off or replaced while it is on its way does not come back; one only listed is not lost") {
+    std::atomic<bool> asked{false};
+    std::atomic<bool> sent{false};
+    test::FakeServer server{test::TlsMode::CaSigned};
+    server.http().Get("/slow", [&](const httplib::Request&, httplib::Response& response) {
+        asked = true;
+        for (int i = 0; i < 1000 && !sent; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        response.set_content(fileBytes(kSubtitle), "text/vtt");
+    });
+    server.start();
+    player::EngineOptions options;
+    options.caFile = test::fixturePath("tls/ca.crt");
+    const std::string other = "WEBVTT\n\n00:00.000 --> 00:03.000\nBonsoir\n";
+    bool paused = false;
+    bool another = false;
+    bool onlyListed = false;
+    SUBCASE("playing, turned off") {}
+    SUBCASE("playing, another chosen") { another = true; }
+    SUBCASE("paused, turned off") { paused = true; }
+    SUBCASE("only listed, another chosen") { another = onlyListed = true; }
+    CAPTURE(paused);
+    CAPTURE(another);
+    CAPTURE(onlyListed);
+    Pump pump(false, options);
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(std::string(PLAYTUBE_TEST_FIXTURES) + "/media/long.mp4", 0);
+    pump.engine->setPaused(paused);
+    REQUIRE(pump.until(8000, [&] {
+        return pump.saw(player::EngineEvent::FirstFrame) && pump.saw(player::EngineEvent::Seeked);
+    }));
+    pump.engine->addSubtitle(server.baseUrl() + "/slow", !onlyListed);
+    const bool begun = pump.until(8000, [&] { return asked.load(); });
+    if (another) {
+        pump.engine->addSubtitle("memory://" + other, true);
+    } else {
+        pump.engine->setSubtitleTrack(0);
+    }
+    sent = true;
+    REQUIRE(begun);
+    std::string selected;
+    const bool came = pump.until(1500, [&] {
+        bool listed = false;
+        selected.clear();
+        for (const player::Engine::Track& track : pump.engine->tracks()) {
+            listed = listed || track.title == "slow";
+            selected = !track.audio && track.selected ? track.title : selected;
+        }
+        return listed && (!onlyListed || selected == other);
+    });
+    CHECK(came == onlyListed);
+    CHECK(selected == (another ? other : ""));
+    CHECK(pump.engine->state().paused == paused);
+}
+
+TEST_CASE("a file played to its end without its sound: the sound is still told over, until the next file") {
+    SeparateSound files;
+    Pump pump(false, files.options([](int) { return player::RangeRead::Refused; }));
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(files.picture, 14, files.audio);
+    REQUIRE(pump.until(8000, [&] { return pump.saw(player::EngineEvent::EndOfFile); }));
+    CHECK(pump.engine->state().soundEnded);
+    const int before = files.cut;
+    pump.engine->load(files.picture, 0, files.audio);  // its start has its sound, some 3 s of it
+    bool told = false;
+    for (int i = 0; i < 70; ++i) {  // refused before the new file's events are read
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        told = told || pump.engine->state().soundEnded;
+    }
+    REQUIRE(files.cut > before);
+    REQUIRE(pump.until(8000, [&] {
+        const player::Engine::State state = pump.engine->state();
+        told = told || state.soundEnded;
+        return files.cut > before && state.position > 1;
+    }));
+    CHECK_FALSE(told);
+}
+
+TEST_CASE("jumps inside what was read, once both files have failed: none is taken for the end of what was read") {
+    SeparateSound files;
+    std::atomic<bool> cut{false};
+    std::atomic<int> refused{0};
+    player::EngineOptions options;
+    options.readRange = [&](const std::string&, std::int64_t first, std::int64_t last, std::string& out,
+                            const core::CancelToken&) {
+        if (cut && first >= files.soundCut) {
+            ++refused;
+            return player::RangeRead::Refused;
+        }
+        const std::int64_t end = cut ? std::min(last + 1, files.soundCut) : last + 1;
+        out = files.bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(end - first));
+        return player::RangeRead::Done;
+    };
+    Pump pump(false, options);
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->load(files.picture, 10, files.audio);
+    REQUIRE(pump.until(8000, [&] { return pump.engine->state().position > 10.5; }));  // the end, whole
+    cut = true;
+    pump.engine->seekTo(0.5);  // the start, some 3 s of it
+    REQUIRE(pump.until(8000, [&] { return refused >= 2 && pump.engine->state().position > 0.8; }));
+    int sound = 0;
+    int picture = 0;
+    bool over = false;
+    const auto look = [&] {
+        const player::Engine::State state = pump.engine->state();
+        sound += state.soundEnded ? 1 : 0;
+        const bool now = state.readFailed && state.loadedUntil <= state.position + 1;
+        picture += now && over ? 1 : 0;  // (once says nothing: the two may be read on each side of a jump)
+        over = now;
+        return false;
+    };
+    for (int jump = 0; jump < 40; ++jump) {
+        pump.engine->seekTo(jump % 2 == 0 ? 11 : 0.5);
+        const auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+        while (std::chrono::steady_clock::now() < next) {
+            pump.engine->drainEvents();
+            pump.engine->renderIfDue(pump.frame);
+            std::this_thread::sleep_for(std::chrono::milliseconds(jump % 3 * 5));  // (a slow frame)
+            look();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    pump.until(1500, look);  // and the last one played on
+    CHECK(pump.engine->state().readFailed);
+    CHECK(sound == 0);
+    CHECK(picture == 0);
 }
