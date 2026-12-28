@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9.1 (2026-12-28)
+
+### Improvements
+
+- A fully loaded video on repeat starts again at once, without loading it all again. (requested by
+  @jinzaikoza-maker)
+- When YouTube cannot be reached, the message now says that your DNS may be blocking it.
+
+### Fixes
+
+- With Pre-load on, the loaded part could drop to 0% during a jump, or say "Loaded" too early.
+- At the end of a video resumed partway, "Skipped" could show although nothing was skipped.
+
 ## 1.9.0 (2026-12-26)
 
 ### Features

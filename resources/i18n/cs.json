@@ -9,7 +9,7 @@
   "ui.edit": "Upravit",
   "ui.type_here": "Pište sem",
   "ui.done": "Hotovo",
-  "shell.error.unreachable": "YouTube není dostupný. Zkontrolujte připojení konzole k internetu.",
+  "shell.error.unreachable": "YouTube není dostupný. Zkontrolujte připojení konzole k internetu. Váš server DNS může YouTube také blokovat.",
   "shell.error.tls": "Zabezpečené připojení k YouTube selhalo.",
   "shell.error.timeout": "YouTube odpovídal příliš dlouho.",
   "shell.error.generic": "YouTube neodpověděl. Zkuste to za chvíli znovu.",

@@ -9,7 +9,7 @@
   "ui.edit": "Düzenle",
   "ui.type_here": "Buraya yazın",
   "ui.done": "Bitti",
-  "shell.error.unreachable": "YouTube'a ulaşılamıyor. Konsolun internet bağlantısını kontrol edin.",
+  "shell.error.unreachable": "YouTube'a ulaşılamıyor. Konsolun internet bağlantısını kontrol edin. Kullandığınız DNS de YouTube'u engelliyor olabilir.",
   "shell.error.tls": "YouTube ile güvenli bağlantı kurulamadı.",
   "shell.error.timeout": "YouTube yanıt vermekte çok gecikti.",
   "shell.error.generic": "YouTube yanıt vermedi. Birazdan tekrar deneyin.",

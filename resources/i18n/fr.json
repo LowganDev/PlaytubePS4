@@ -9,7 +9,7 @@
   "ui.edit": "Modifier",
   "ui.type_here": "Saisissez ici",
   "ui.done": "Terminé",
-  "shell.error.unreachable": "Impossible de joindre YouTube. Vérifiez la connexion Internet de la console.",
+  "shell.error.unreachable": "Impossible de joindre YouTube. Vérifiez la connexion Internet de la console. Le DNS que vous utilisez bloque peut-être YouTube.",
   "shell.error.tls": "La connexion sécurisée à YouTube a échoué.",
   "shell.error.timeout": "YouTube a mis trop de temps à répondre.",
   "shell.error.generic": "YouTube n'a pas pu répondre. Réessayez dans un instant.",

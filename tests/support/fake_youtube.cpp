@@ -121,6 +121,16 @@ void FakeYouTube::setPlaylist(std::string page, std::string next) {
     playlistNext_ = std::move(next);
 }
 
+void FakeYouTube::setSegments(const std::vector<std::pair<int, int>>& segments) {
+    std::string list;
+    for (const auto& [start, end] : segments) {
+        list += std::string(list.empty() ? "" : ",") + R"({"category":"sponsor","actionType":"skip","segment":[)" +
+                std::to_string(start) + "," + std::to_string(end) + R"(],"UUID":")" + std::to_string(start) + "\"}";
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    segments_ = "[" + list + "]";
+}
+
 void FakeYouTube::hideLikeCount() {
     std::lock_guard<std::mutex> lock(mutex_);
     likeCountHidden_ = true;
@@ -358,7 +368,12 @@ FakeYouTube::FakeYouTube() {
     http.Get("/api/skipSegments", [this](const httplib::Request& req, httplib::Response& res) {
         record(req);
         if (req.get_param_value("videoID") == "dQw4w9WgXcQ") {
-            res.set_content(youtubeFixture("sponsorblock.json"), "application/json");
+            std::unique_lock<std::mutex> lock(mutex_);
+            const int delay = segmentsDelayMs_;
+            lock.unlock();
+            std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+            lock.lock();
+            res.set_content(segments_.empty() ? youtubeFixture("sponsorblock.json") : segments_, "application/json");
         } else {
             res.status = 404;
             res.set_content("Not Found", "text/plain");
@@ -379,6 +394,11 @@ FakeYouTube::FakeYouTube() {
         record(req);
         std::unique_lock<std::mutex> lock(mutex_);
         const int itag = std::stoi(req.matches[1]);
+        const int hold =
+            generated_ == 0 && req.ranges.size() == 1 ? takeHold(itag, req.ranges[0].first, req.ranges[0].second) : 0;
+        lock.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(hold));
+        lock.lock();  // (an address may have died meanwhile)
         const std::string range = req.get_header_value("Range");
         const bool deep = !range.empty() && range.rfind("bytes=0-", 0) != 0;
         const auto left = refusedAfter_.find(itag);
@@ -394,9 +414,7 @@ FakeYouTube::FakeYouTube() {
         }
         // as long as its clen; ranges answered
         const std::string file = media_.empty() ? std::string(200000, 'x') : media_;
-        const int hold = req.ranges.size() == 1 ? takeHold(itag, req.ranges[0].first, req.ranges[0].second) : 0;
         lock.unlock();
-        std::this_thread::sleep_for(std::chrono::milliseconds(hold));
         res.set_content(file, "video/mp4");
     });
     // the test clip as an HLS playlist (tests/fixtures/media/hls): a live that plays
@@ -458,6 +476,11 @@ void FakeYouTube::failNextRefresh(const std::string& error) {
 void FakeYouTube::setTokenDelay(int milliseconds) {
     std::lock_guard<std::mutex> lock(mutex_);
     tokenDelayMs_ = milliseconds;
+}
+
+void FakeYouTube::delaySegments(int milliseconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    segmentsDelayMs_ = milliseconds;
 }
 
 void FakeYouTube::delayPlayer(int milliseconds) {

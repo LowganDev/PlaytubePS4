@@ -9,7 +9,7 @@
   "ui.edit": "編輯",
   "ui.type_here": "在此輸入",
   "ui.done": "完成",
-  "shell.error.unreachable": "無法連線至 YouTube。請檢查主機的網路連線。",
+  "shell.error.unreachable": "無法連線至 YouTube。請檢查主機的網路連線。所使用的 DNS 也可能封鎖了 YouTube。",
   "shell.error.tls": "與 YouTube 的安全連線失敗。",
   "shell.error.timeout": "YouTube 回應時間過長。",
   "shell.error.generic": "YouTube 沒有回應。請稍後再試。",

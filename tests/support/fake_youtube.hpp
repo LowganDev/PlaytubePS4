@@ -77,6 +77,9 @@ public:
     void holdFeeds(bool hold);
     // The video page (WEB next) gets these chapters: (start in ms, title) pairs.
     void setChapters(std::vector<std::pair<int, std::string>> chapters);
+    // SponsorBlock's answer for dQw4w9WgXcQ: sponsors (start, end) in place of the fixture's 0-5 s.
+    void setSegments(const std::vector<std::pair<int, int>>& segments);
+    void delaySegments(int milliseconds);  // that answer comes this late
     // Every playlist answers these TV tiles: `page`, then `next` for its continuation (signed out).
     void setPlaylist(std::string page, std::string next = {});
     // The signed-in video state (TV next) without its like count, as YouTube sometimes answers.
@@ -122,8 +125,10 @@ private:
     std::string refreshError_;
     int tokenDelayMs_ = 0;
     int playerDelayMs_ = 0;
+    int segmentsDelayMs_ = 0;
     std::vector<std::pair<int, std::string>> chapters_;
     bool likeCountHidden_ = false;
+    std::string segments_;      // "": the fixture
     std::string playlistPage_;  // "": the fixture
     std::string playlistNext_;
     std::string releaseVersion_;

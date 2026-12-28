@@ -78,6 +78,11 @@ public:
     // An HLS playlist (a live stream, or a video YouTube offers only that way): the only kind of file allowed to
     // open others (its segments).
     void loadPlaylist(const std::string& url, double startSeconds = 0);
+    // Asked at every frame: once the whole video is loaded, the file stays open at its end (EndOfFile is told all the
+    // same) and startAgain() plays it again, nothing read. Else, or off, it closes there, one already held too.
+    void holdEnd(bool hold);
+    // Once EndOfFile is told: back to the start of the file held there; false when it is not, and must be loaded again.
+    bool startAgain();
     void addSubtitle(const std::string& url, bool select);
     void setPaused(bool paused);
     void seekTo(double seconds);
@@ -96,7 +101,7 @@ public:
         bool buffering = false;     // the video's own file ran dry (mpv does not tell it of the separate sound's)
         bool seeking = false;       // mpv does not play yet: it opens the file, or a jump waits for its data
         double soundPosition = -1;  // the sound heard now (-1: none, or it does not play)
-        double loadedUntil = 0;     // the video is read up to here (its position in seconds)
+        double loadedUntil = 0;     // the video is read up to here, from its position on (seconds; not before it)
         bool loadedToEnd = false;   // and up to its end
         int subtitleTrack = 0;
         int tracks = 0;  // video, audio and subtitle tracks of the file

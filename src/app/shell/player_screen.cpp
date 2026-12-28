@@ -1934,6 +1934,7 @@ private:
 
     void tick(bool freshPicture) {
         const std::int64_t t = now();
+        engine_->holdEnd(repeatsHere());  // (every frame: the button may be pressed until the last one)
         const player::Engine::State state = engine_->state();
         pictureAtMs_ = freshPicture ? t : pictureAtMs_;
         // back from behind a game or the home screen: a video that was playing starts again from its second with
@@ -2010,7 +2011,9 @@ private:
             refreshRow();
         }
         if (bar_->visible) {
-            refreshBar(state);
+            if (!sought) {  // (it shows the jump's target already: `state` is of the place left)
+                refreshBar(state);
+            }
             if (t > barUntil_ && !state.paused && !seek_.pending() && !suggestionsFocused()) {
                 setBarShown(false);  // not while paused, seeking or reading the suggestions
             }
@@ -2061,7 +2064,8 @@ private:
     }
 
     void skipSegment(const player::Engine::State& state) {
-        if (seek_.pending() || streams_.live) {
+        // (at the end the position told is 0: the file is closed, or held there while new streams are awaited)
+        if (seek_.pending() || streams_.live || state.duration <= 0 || streamsOver_) {
             return;
         }
         const auto index = youtube::segmentToSkip(state.position, segments_, skipped_);
@@ -2106,6 +2110,19 @@ private:
     // whether the repeat's `target` is another video of the list; else this one plays again in place (a lone video, or
     // the only one of its list that plays), its streams kept
     bool startsAnother(std::size_t target) const { return queue_ && queue_->size() > 1 && target != index_; }
+
+    // whether this video's end, as things are now, plays it again from what is loaded (a download has its files; streams
+    // that are over only wait for the new ones: left open there, a jump would play them on)
+    bool repeatsHere() const {
+        if (shorts_ || streams_.live || streams_.client == "download" || streamsOver_ ||
+            session_.repeat == RepeatMode::Off) {
+            return false;
+        }
+        RepeatMode mode = session_.repeat;
+        bool replaying = session_.repeatReplaying;
+        const auto target = repeatTarget(mode, replaying);
+        return target && !startsAnother(*target);
+    }
 
     // what plays after this video: while a repeat is on, the list's next; else the queue's first (the user asked
     // for it), else "À suivre" when autoplay is on
@@ -2203,7 +2220,7 @@ private:
                             app->replaceTop(makePlayer(*shared, (*queue)[i].id, queue, i));
                         }
                     });
-                } else {
+                } else if (!startAgainHere()) {
                     later([this] { playAgain(); });
                 }
                 refreshRepeat();
@@ -2261,14 +2278,29 @@ private:
     // SponsorBlock segment that covers it all, nor a pause then a seek to the end)
     bool playedForReal() const { return playedSeconds_ >= kRepeatMinPlaySeconds; }
 
+    // a new round of the video: nothing of it is played yet
+    void newRound() {
+        lastPosition_ = 0;
+        playedSeconds_ = 0;
+        skipped_.assign(segments_.size(), false);  // SponsorBlock skips its segments again
+    }
+
+    // a lone video from its start in the player it ended in, all that is loaded kept, its last picture shown until the
+    // first one. False when it must be opened again (playAgain): it was not loaded whole, or its addresses expired
+    bool startAgainHere() {
+        if (streamsExpired() || !engine_->startAgain()) {
+            return false;
+        }
+        PF_LOG_INFO("player: %s again from its start, with what is loaded", videoId_.c_str());
+        newRound();
+        return true;
+    }
+
     // a lone video from its start, with the streams it has: nothing is asked again
     void playAgain() {
         engine_.reset();
-        lastPosition_ = 0;
         frameShown_ = false;
-        playedSeconds_ = 0;
-        playedFrom_ = -1;
-        skipped_.assign(segments_.size(), false);  // SponsorBlock skips its segments again
+        newRound();
         if (streamsExpired()) {  // an endless repeat outlives the addresses
             PF_LOG_INFO("player: %s: the streams expired, asked again for the repeat", videoId_.c_str());
             restart();

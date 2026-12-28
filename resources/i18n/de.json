@@ -9,7 +9,7 @@
   "ui.edit": "Bearbeiten",
   "ui.type_here": "Hier eingeben",
   "ui.done": "Fertig",
-  "shell.error.unreachable": "YouTube ist nicht erreichbar. Prüfe die Internetverbindung der Konsole.",
+  "shell.error.unreachable": "YouTube ist nicht erreichbar. Prüfe die Internetverbindung der Konsole. Vielleicht blockiert auch dein DNS YouTube.",
   "shell.error.tls": "Die sichere Verbindung zu YouTube ist fehlgeschlagen.",
   "shell.error.timeout": "YouTube hat zu lange gebraucht, um zu antworten.",
   "shell.error.generic": "YouTube hat nicht geantwortet. Versuche es gleich noch einmal.",

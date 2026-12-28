@@ -9,7 +9,7 @@
   "ui.edit": "編集",
   "ui.type_here": "ここに入力",
   "ui.done": "完了",
-  "shell.error.unreachable": "YouTube に接続できません。本体のインターネット接続を確認してください。",
+  "shell.error.unreachable": "YouTube に接続できません。本体のインターネット接続を確認してください。お使いの DNS が YouTube をブロックしている可能性もあります。",
   "shell.error.tls": "YouTube への安全な接続に失敗しました。",
   "shell.error.timeout": "YouTube の応答に時間がかかりすぎました。",
   "shell.error.generic": "YouTube から応答がありません。しばらくしてからもう一度お試しください。",

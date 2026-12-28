@@ -127,6 +127,7 @@ CommentsPanel::CommentsPanel(std::string continuation, Fetch fetch)
     status_ = card_->add<ui::Label>("", bodyText());
     status_->color = ui::theme().textSecondary;
     status_->width = ui::SizeSpec::fill();
+    status_->maxLines = 0;  // an error's text is longer than the panel is wide
     scroll_ = card_->add<ui::VScroll>();
     scroll_->policy = ui::VScroll::Policy::Nearest;
     scroll_->nearestMargin = ui::theme().spacingL;

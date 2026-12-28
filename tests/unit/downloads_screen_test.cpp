@@ -4,8 +4,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <thread>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "app/shell/cards.hpp"
@@ -547,6 +547,29 @@ TEST_CASE("downloads: a group's Play all plays its finished videos in the group'
     CHECK(shows(*shell.application, "Episode One"));
     CHECK_FALSE(shows(*shell.application, "Episode Two"));
     CHECK(shell.youtube.requestsTo("/youtubei/v1/player").size() == asked);  // offline: nothing asked of YouTube
+}
+
+TEST_CASE("downloads: a downloaded video that repeats is opened again from its files at its end, offline") {
+    Shell shell;
+    seedSerie(shell);
+    shell.session.repeat = app::RepeatMode::Endless;
+    app::openVideo(shell.session, "aaaaaaaaaaa");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.press(Action::Confirm);  // plays: a player waits on its first picture here
+    std::vector<ui::IconButton*> icons;
+    findViews<ui::IconButton>(*shell.application->top(), icons);
+    REQUIRE_FALSE(icons.empty());
+    REQUIRE(icons.front()->label() == "Pause");
+    for (int i = 0; i < 900 && icons.front()->label() == "Pause"; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        shell.frames(1);
+        REQUIRE(picture(shell));
+    }
+    CHECK(icons.front()->label() == "Play");  // a new one
+    CHECK(shell.application->depth() == 2);
+    CHECK(shell.session.repeat == app::RepeatMode::Endless);
+    CHECK(shell.youtube.requestsTo("/youtubei/v1/player").empty());
 }
 
 TEST_CASE("downloads: a group with nothing finished has no Play all, until one finishes") {

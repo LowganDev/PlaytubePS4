@@ -9,7 +9,7 @@
   "ui.edit": "Editar",
   "ui.type_here": "Digite aqui",
   "ui.done": "Concluído",
-  "shell.error.unreachable": "Não é possível acessar o YouTube. Verifique a conexão de internet do console.",
+  "shell.error.unreachable": "Não é possível acessar o YouTube. Verifique a conexão de internet do console. O DNS que você usa também pode estar bloqueando o YouTube.",
   "shell.error.tls": "A conexão segura com o YouTube falhou.",
   "shell.error.timeout": "O YouTube demorou demais para responder.",
   "shell.error.generic": "O YouTube não respondeu. Tente novamente em instantes.",

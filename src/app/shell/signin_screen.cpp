@@ -39,6 +39,9 @@ public:
         spinner_ = status->add<ui::Spinner>();
         status_ = status->add<ui::Label>(ui::tr("shell.loading"), bodyText());
         status_->color = ui::theme().textSecondary;
+        status_->maxLines = 3;  // an error's text may take more than a line
+        status_->width = ui::SizeSpec::fixed(1200);
+        status_->rightToLeft = ui::Label::RightToLeft::Block;  // beside the spinner, which stays at the left
         retry_ = column->add<ui::Button>(ui::tr("ui.retry"), [this] { later([this] { start(); }); });
         retry_->visible = false;
         start();

@@ -9,7 +9,7 @@
   "ui.edit": "Editar",
   "ui.type_here": "Escriba aquí",
   "ui.done": "Listo",
-  "shell.error.unreachable": "No se puede acceder a YouTube. Comprueba la conexión a Internet de la consola.",
+  "shell.error.unreachable": "No se puede acceder a YouTube. Comprueba la conexión a Internet de la consola. También es posible que tu DNS esté bloqueando YouTube.",
   "shell.error.tls": "La conexión segura con YouTube ha fallado.",
   "shell.error.timeout": "YouTube ha tardado demasiado en responder.",
   "shell.error.generic": "YouTube no ha respondido. Vuelve a intentarlo en un momento.",

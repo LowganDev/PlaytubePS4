@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <thread>
@@ -18,6 +20,7 @@
 #include "app/shell/screens.hpp"
 #include "app/shell/segment_bar.hpp"
 #include "app/shell/trickplay_preview.hpp"
+#include "core/data_dir.hpp"
 #include "platform/events.hpp"
 #include "ui/list.hpp"
 #include "support/shell_harness.hpp"
@@ -26,6 +29,16 @@
 
 using namespace playtube;
 using namespace playtube::test;
+
+// mpv's disk cache under LeakSanitizer: as in downloads_screen_test
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define PLAYTUBE_SKIP_PRELOAD_TEST 1
+#endif
+#endif
+#ifndef PLAYTUBE_SKIP_PRELOAD_TEST
+#define PLAYTUBE_SKIP_PRELOAD_TEST 0
+#endif
 
 namespace {
 
@@ -73,6 +86,11 @@ app::SegmentBar* timelineOf(Shell& shell) {
     std::vector<app::SegmentBar*> all;
     findViews<app::SegmentBar>(*shell.application->top(), all);
     return all.empty() ? nullptr : all.front();
+}
+
+double barPosition(Shell& shell) {
+    app::SegmentBar* bar = timelineOf(shell);
+    return bar != nullptr ? bar->position() : -1;
 }
 
 ui::IconButton* focusedIcon(Shell& shell) {
@@ -1630,9 +1648,13 @@ void playUntilCut(Shell& shell, int itag, int answerMs = 1500) {
 }  // namespace
 
 TEST_CASE("player: a file cut on the way, the new addresses slow to come: no error, the video goes on past the cut") {
-    for (const int itag : {137, 140}) {  // the picture's file, the sound's
+    for (const int run : {0, 1, 2}) {
+        const int itag = run == 1 ? 140 : 137;  // the sound's file, the picture's
+        const bool repeat = run == 2;           // (a cut is not the end of a round)
         CAPTURE(itag);
+        CAPTURE(repeat);
         Shell shell;
+        shell.session.repeat = repeat ? app::RepeatMode::Endless : app::RepeatMode::Off;
         playUntilCut(shell, itag);
         shell.youtube.refuseMediaAfter(itag, 1000);  // the new addresses work
         const std::size_t before = asked(shell, "/media/137");
@@ -1874,6 +1896,27 @@ TEST_CASE("player: a jump that waits for its data shows the spinner, until the p
     CHECK_FALSE(shell.application->hasModal());
 }
 
+TEST_CASE("player: a jump goes out: the bar stays at its target, it does not show the old place again") {
+    Shell shell;
+    playWithHeldRange(shell, "media/long.mp4", 0, 0);
+    playFor(shell, 300);
+    double at = 0;
+    for (const Action button : {Action::R1, Action::L1}) {
+        CAPTURE(button == Action::R1);
+        const double from = at;
+        shell.press(button);
+        const double target = barPosition(shell);
+        REQUIRE(std::abs(target - from) > 8);
+        int away = 0;
+        playFor(shell, 1200, [&] {
+            at = barPosition(shell);
+            away += std::abs(at - target) > 3 ? 1 : 0;
+            return false;
+        });
+        CHECK(away == 0);
+    }
+}
+
 TEST_CASE("player: the separate sound run dry holds the picture: the spinner shows, until both go on") {
     Shell shell;
     playWithHeldRange(shell, "media/long.mp4", 140, 7000);
@@ -2012,17 +2055,8 @@ TEST_CASE("player: paused by the user while the picture's file is dry: no spinne
 
 namespace {
 
-// `clip` playing, then 720p chosen, its streams coming `delayMs` later from a worker.
-void chooseQualityWhilePlaying(Shell& shell, const std::string& clip, int delayMs) {
-    shell.session.settings().sponsorBlock = false;
-    shell.session.settings().autoplay = false;
-    shell.youtube.serveMedia(clip);
-    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 136, 140}));
-    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
-    app::openVideo(shell.session, "dQw4w9WgXcQ");
-    shell.frames(10);
-    REQUIRE(picture(shell));
-    shell.press(Action::Confirm);
+// 720p chosen in the player that shows, its streams coming `delayMs` later from a worker.
+void askQuality720(Shell& shell, int delayMs) {
     shell.press(Action::Down);
     pressAnywhere(shell, "Settings");
     pressAnywhere(shell, "Quality");
@@ -2034,6 +2068,20 @@ void chooseQualityWhilePlaying(Shell& shell, const std::string& clip, int delayM
     shell.press(Action::Back);
     shell.frames(3);
     REQUIRE_FALSE(shell.application->hasModal());
+}
+
+// `clip` playing, then another quality asked for.
+void chooseQualityWhilePlaying(Shell& shell, const std::string& clip, int delayMs) {
+    shell.session.settings().sponsorBlock = false;
+    shell.session.settings().autoplay = false;
+    shell.youtube.serveMedia(clip);
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 136, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.press(Action::Confirm);
+    askQuality720(shell, delayMs);
 }
 
 }  // namespace
@@ -2052,14 +2100,22 @@ TEST_CASE("player: another quality: the picture goes on meanwhile; refused, it s
 }
 
 TEST_CASE("player: the video ends while another quality is asked for: the player stays, the new streams play") {
-    Shell shell;
-    chooseQualityWhilePlaying(shell, "media/clip.mp4", 6000);
-    playFor(shell, 5000);  // the clip lasts 4 s
-    CHECK(shell.application->depth() == 2);
-    CHECK_FALSE(shell.application->hasModal());
-    playFor(shell, 8000, [&] { return asked(shell, "/media/136") >= 2; });
-    CHECK(asked(shell, "/media/136") >= 2);
-    CHECK(shell.application->depth() == 2);
+    for (const app::RepeatMode repeat : {app::RepeatMode::Off, app::RepeatMode::Endless}) {
+        CAPTURE(repeat == app::RepeatMode::Endless);
+        Shell shell;
+        shell.session.repeat = repeat;
+        chooseQualityWhilePlaying(shell, "media/clip.mp4", 6000);
+        playFor(shell, 5000);  // the clip lasts 4 s
+        CHECK(shell.application->depth() == 2);
+        CHECK_FALSE(shell.application->hasModal());
+        playFor(shell, 8000, [&] { return asked(shell, "/media/136") >= 2; });
+        CHECK(asked(shell, "/media/136") >= 2);
+        CHECK(shell.application->depth() == 2);
+        shell.press(Action::Down);
+        playFor(shell, 100);
+        CHECK(barPosition(shell) < 2);  // from where they were asked for, not from the end
+        CHECK(shell.session.repeat == repeat);
+    }
 }
 
 TEST_CASE("player: the video ends or is cut while another quality is asked for: the spinner over its last picture") {
@@ -2222,11 +2278,6 @@ std::size_t playerRequests(Shell& shell, const std::string& id) {
     return count;
 }
 
-double barPosition(Shell& shell) {
-    app::SegmentBar* bar = timelineOf(shell);
-    return bar != nullptr ? bar->position() : -1;
-}
-
 }  // namespace
 
 TEST_CASE("player: repeat cycles its three states, its icon following") {
@@ -2265,65 +2316,366 @@ TEST_CASE("player: repeat cycles its three states, its icon following") {
     CHECK(shell.session.repeat == app::RepeatMode::Off);
 }
 
-// the clip's last position on the bar (its picture track is a little shorter than the 4 s)
-constexpr double kNearEnd = 2.0;
-
-// the harness shows a restarted video's first picture paused: that, after the end, is the video starting again
+// the harness shows a new player's first picture paused: that, after the end, is a video opened again
 bool startedAgain(Shell& shell) {
     std::vector<ui::IconButton*> all;  // (the bar may be hidden by now)
     findViews<ui::IconButton>(*shell.application->top(), all);
     return !all.empty() && all.front()->label() == "Play";
 }
 
-TEST_CASE("player: a lone video with repeat endless starts again at its end") {
+namespace {
+
+// a card of the suggestions, the first one focused (the player's row first)
+void openSuggestions(Shell& shell) {
+    shell.press(Action::Down);
+    shell.press(Action::Down);
+    shell.press(Action::Down);
+    shell.frames(3);
+    REQUIRE(dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr);
+}
+
+std::size_t mediaRequests(Shell& shell) { return asked(shell, "/media/137") + asked(shell, "/media/140"); }
+
+// The frame loop until the video plays again from its start by itself (`ms` at most). How many frames had the spinner,
+// or no picture, from its end on; -1 when it did not start again. The suggestions are opened: the bar then stays, and
+// tells the position at every frame.
+int playIntoNextRound(Shell& shell, int ms) {
+    if (!shows(*shell.application, "Suggestions")) {
+        openSuggestions(shell);
+    }
+    double last = barPosition(shell);
+    bool back = false;
+    bool started = false;
+    int without = 0;
+    playFor(shell, ms, [&] {
+        if (shell.application->videoSource() == nullptr) {
+            return true;
+        }
+        const double at = barPosition(shell);
+        back = back || at < last - 1;
+        last = at;
+        without += back && (spins(shell) || !picture(shell)) ? 1 : 0;
+        started = back && at > 0.3;
+        return started;
+    });
+    return started ? without : -1;
+}
+
+bool saysSkipped(Shell& shell) { return shell.application->toastText().rfind("Skipped", 0) == 0; }
+
+// the video's place kept on the console: at its end, watched
+bool keptAsWatched(Shell& shell) {
+    const auto progress = shell.session.progress().find("dQw4w9WgXcQ");
+    return progress && progress->position > 0 && progress->position == progress->duration;
+}
+
+}  // namespace
+
+TEST_CASE("player: a lone video that repeats plays again from what is loaded: nothing read again, no spinner") {
     Shell shell;
     shell.session.repeat = app::RepeatMode::Endless;
     playQueue(shell, 1, 0);
-    bool sawEnd = false;
-    bool again = false;
-    for (int i = 0; i < 1500 && !again; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        shell.frames(1);
-        picture(shell);
-        sawEnd = sawEnd || barPosition(shell) >= kNearEnd;
-        again = sawEnd && startedAgain(shell);
+    CHECK_FALSE(keptAsWatched(shell));
+    const std::size_t before = mediaRequests(shell);
+    for (int round = 0; round < 2; ++round) {
+        CAPTURE(round);
+        CHECK(playIntoNextRound(shell, 9000) == 0);
+        CHECK(keptAsWatched(shell));
     }
-    CHECK(again);
-    CHECK(shell.application->videoSource() != nullptr);  // the same player, still on
-    CHECK(playerRequests(shell, "dQw4w9WgXcQ") == 1);    // nothing asked again
+    CHECK(mediaRequests(shell) == before);
+    CHECK(playerRequests(shell, "dQw4w9WgXcQ") == 1);
+    CHECK(shell.application->depth() == 2);  // the same player, still on
     CHECK(shell.session.repeat == app::RepeatMode::Endless);
-    shell.press(Action::Confirm);  // on the video: plays
-    for (int i = 0; i < 20; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        shell.frames(1);
-        picture(shell);
+}
+
+TEST_CASE("player: a pre-loaded video that repeats stays loaded, its bar and its text at every frame" *
+          doctest::skip(PLAYTUBE_SKIP_PRELOAD_TEST != 0)) {
+    Shell shell;
+    core::setDataRoot(shell.dir.path);
+    shell.session.settings().preloadMinutes = app::kPreloadWhole;
+    shell.session.repeat = app::RepeatMode::Endless;
+    playQueue(shell, 1, 0);
+    openSuggestions(shell);
+    const auto loaded = [&] {
+        return showsSomewhere(*shell.application, "Loaded") && !showsSomewhere(*shell.application, "%");
+    };
+    playFor(shell, 3000, loaded);
+    const std::size_t before = mediaRequests(shell);
+    int frames = 0;
+    int less = 0;
+    double last = 0;
+    bool again = false;
+    playFor(shell, 9000, [&] {
+        const app::SegmentBar* bar = timelineOf(shell);
+        ++frames;
+        less += bar->loadedUntil() < 3.9 || !loaded() ? 1 : 0;
+        again = again || bar->position() < last - 1;
+        last = bar->position();
+        return again && last > 1;
+    });
+    CHECK(again);
+    CHECK(frames > 20);
+    CHECK(less == 0);
+    CHECK(mediaRequests(shell) == before);
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    core::setDataRoot({});
+}
+
+TEST_CASE("player: a repeated video skips its sponsors again, one that ends it too") {
+    Shell shell;
+    shell.youtube.setSegments({{0, 5}, {14, 16}});
+    shell.youtube.serveMedia("media/long.mp4");  // 16 s
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.session.repeat = app::RepeatMode::Endless;
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.press(Action::Confirm);
+    openSuggestions(shell);
+    for (int round = 0; round < 2; ++round) {
+        CAPTURE(round);
+        playFor(shell, 6000, [&] { return barPosition(shell) > 7; });  // (from 5: long enough to be repeated)
+        REQUIRE(barPosition(shell) > 7);
+        shell.press(Action::Up);
+        shell.press(Action::Up);
+        shell.press(Action::R1);  // into the last one: the end
+        openSuggestions(shell);
+        bool back = false;
+        double from = 0;
+        playFor(shell, 6000, [&] {
+            const double at = barPosition(shell);
+            back = back || (from > 10 && at < 9);
+            from = at;
+            return back && at > 0.1;
+        });
+        CHECK(back);
+        CHECK(from >= 4.9);  // the first one was skipped again
+        CHECK(from < 7);
     }
-    CHECK(barPosition(shell) < 1.0);  // back near the beginning
+    CHECK(shell.application->depth() == 2);
+    CHECK(playerRequests(shell, "dQw4w9WgXcQ") == 1);
+}
+
+TEST_CASE("player: a resumed video that repeats is opened again from its start, then plays again from what is loaded") {
+    Shell shell;
+    shell.session.progress().set("dQw4w9WgXcQ", 32, 64, shell.session.now());
+    shell.session.settings().sponsorBlock = false;
+    shell.session.settings().speedPercent = 200;
+    shell.session.repeat = app::RepeatMode::Endless;
+    shell.youtube.serveMedia("media/minute.mp4");
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    const auto toItsEnd = [&] {  // two seconds of it, then its last one
+        shell.press(Action::Confirm);
+        playFor(shell, 1200);
+        for (int i = 0; i < 7; ++i) {
+            shell.press(Action::R1);
+        }
+    };
+    toItsEnd();
+    playFor(shell, 6000, [&] { return startedAgain(shell); });
+    REQUIRE(startedAgain(shell));
+    shell.press(Action::Down);
+    playFor(shell, 100);
+    CHECK(barPosition(shell) < 1);
+    shell.press(Action::Up);
+    toItsEnd();
+    const std::size_t before = mediaRequests(shell);
+    CHECK(playIntoNextRound(shell, 6000) == 0);
+    CHECK(mediaRequests(shell) == before);
+    CHECK(playerRequests(shell, "dQw4w9WgXcQ") == 1);
+}
+
+TEST_CASE("player: a resumed video that ends does not say that it skips the sponsor of its start") {
+    Shell shell;
+    shell.session.progress().set("dQw4w9WgXcQ", 32, 64, shell.session.now());
+    shell.session.settings().autoplay = false;
+    shell.youtube.serveMedia("media/minute.mp4");
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");  // (the fake's sponsor: 0-5 s)
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    for (int i = 0; i < 4; ++i) {
+        shell.press(Action::R1);  // to the last second
+    }
+    playFor(shell, 800);
+    shell.press(Action::Confirm);
+    playFor(shell, 6000, [&] { return shell.application->videoSource() == nullptr; });
+    CHECK(shell.application->videoSource() == nullptr);
+    CHECK_FALSE(saysSkipped(shell));  // (closed at its end, the video has no position, told as 0)
+}
+
+TEST_CASE("player: another quality asked for as a repeated video ends: the new one goes on there, not from the start") {
+    enum class Case { Resumed, LateSponsor, Jump };  // a sponsor at 0:00 not met in this round, or a jump of the user's
+    for (const Case run : {Case::Resumed, Case::LateSponsor, Case::Jump}) {
+        CAPTURE(static_cast<int>(run));
+        Shell shell;
+        if (run == Case::Resumed) {  // (else loaded whole: the player holds it at its end)
+            shell.session.progress().set("dQw4w9WgXcQ", 32, 64, shell.session.now());
+        }
+        shell.session.settings().sponsorBlock = run != Case::Jump;  // (the fake's part: 0-5 s)
+        shell.session.repeat = app::RepeatMode::Endless;
+        shell.youtube.serveMedia("media/minute.mp4");
+        shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 136, 140}));
+        shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+        if (run == Case::LateSponsor) {  // told once the user has jumped over it
+            shell.youtube.delaySegments(1000);
+            shell.session.synchronous = false;
+        }
+        app::openVideo(shell.session, "dQw4w9WgXcQ");
+        shell.frames(10);
+        if (run == Case::LateSponsor) {
+            playFor(shell, 5000, [&] { return picture(shell); });
+            shell.press(Action::Confirm);  // paused, as the tests' player is
+        }
+        REQUIRE(picture(shell));
+        for (int i = 0; i < 7; ++i) {
+            shell.press(Action::R1);  // to the last second
+        }
+        playFor(shell, run == Case::LateSponsor ? 2000 : 800);
+        CHECK_FALSE(saysSkipped(shell));
+        shell.press(Action::Confirm);
+        askQuality720(shell, 3500);
+        shell.press(Action::Down);
+        playFor(shell, 100);
+        REQUIRE(barPosition(shell) > 62);
+        bool skipped = false;
+        playFor(shell, 2000, [&] {  // it ends meanwhile
+            skipped = skipped || saysSkipped(shell);
+            return false;
+        });
+        CHECK_FALSE(skipped);
+        if (run == Case::Jump) {
+            shell.press(Action::L1);
+        }
+        playFor(shell, 6000, [&] { return asked(shell, "/media/136") >= 2; });
+        REQUIRE(asked(shell, "/media/136") >= 2);
+        shell.press(Action::Down);
+        playFor(shell, 100);
+        CHECK(barPosition(shell) > 62);
+    }
+}
+
+TEST_CASE("player: repeat on, a jump past the loaded part, both files refused there: new addresses, not the end") {
+    Shell shell;
+    shell.session.settings().sponsorBlock = false;
+    shell.session.repeat = app::RepeatMode::Endless;
+    shell.youtube.serveMedia("media/long.mp4");  // 16 s
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.youtube.holdRangeAt(200000, 1500, 137);  // on their way when the addresses die: nothing refused before the jump
+    shell.youtube.holdRangeAt(200001, 1500, 140);
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    shell.press(Action::Confirm);
+    playFor(shell, 600);
+    shell.youtube.refuseMediaAfter(137, 0);
+    shell.youtube.refuseMediaAfter(140, 0);
+    const std::size_t before = asked(shell, "/youtubei/v1/player");
+    shell.youtube.delayPlayer(800);
+    shell.session.synchronous = false;
+    shell.press(Action::Right);  // past the first range (some 3 s), and more than ten seconds before the end
+    shell.press(Action::Right);
+    const auto over = [&] { return shell.application->hasModal() || shell.application->videoSource() == nullptr; };
+    playFor(shell, 5000, [&] { return asked(shell, "/youtubei/v1/player") > before || over(); });
+    CHECK(asked(shell, "/youtubei/v1/player") > before);
+    shell.youtube.refuseMediaAfter(137, 1000);
+    shell.youtube.refuseMediaAfter(140, 1000);
+    shell.session.synchronous = true;
+    const std::size_t media = asked(shell, "/media/137");
+    playFor(shell, 6000, [&] { return asked(shell, "/media/137") >= media + 2 || over(); });
+    REQUIRE_FALSE(over());
+    CHECK_FALSE(keptAsWatched(shell));
+    CHECK(shell.session.repeat == app::RepeatMode::Endless);
+    shell.press(Action::Down);
+    playFor(shell, 100);
+    CHECK(barPosition(shell) > 0.3);  // from the jump's target, or from where it was made if all was over at once
+    CHECK(barPosition(shell) < 6);
+}
+
+TEST_CASE("player: the repeat button pressed in the video's last second counts, on or off") {
+    for (const bool on : {true, false}) {
+        CAPTURE(on);
+        Shell shell;
+        shell.session.settings().sponsorBlock = false;
+        shell.session.settings().autoplay = false;
+        shell.session.repeat = on ? app::RepeatMode::Off : app::RepeatMode::Endless;
+        shell.youtube.serveMedia("media/long.mp4");
+        shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+        shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+        app::openVideo(shell.session, "dQw4w9WgXcQ");
+        shell.frames(10);
+        REQUIRE(picture(shell));
+        shell.press(Action::Confirm);
+        playFor(shell, 2500);  // (long enough to be repeated)
+        shell.press(Action::Confirm);  // paused, then to the last second
+        shell.press(Action::R1);
+        shell.press(Action::R1);
+        playFor(shell, 1000);
+        shell.press(Action::Down);
+        REQUIRE(barPosition(shell) > 14.5);
+        const std::size_t before = mediaRequests(shell);
+        pressAnywhere(shell, on ? "Repeat" : "Repeat: endless");
+        if (!on) {
+            pressAnywhere(shell, "Repeat once");
+        }
+        REQUIRE(shell.session.repeat == (on ? app::RepeatMode::Endless : app::RepeatMode::Off));
+        pressAnywhere(shell, "Play");
+        if (on) {
+            CHECK(playIntoNextRound(shell, 6000) == 0);
+        } else {
+            playFor(shell, 6000, [&] { return shell.application->videoSource() == nullptr; });
+            CHECK(shell.application->videoSource() == nullptr);
+        }
+        CHECK(mediaRequests(shell) == before);
+    }
+}
+
+TEST_CASE("player: signed in, each round of a repeated video goes into the account's history as watched") {
+    Shell shell;
+    signIn(shell);
+    shell.session.settings().speedPercent = 200;
+    shell.session.repeat = app::RepeatMode::Endless;
+    playQueue(shell, 1, 0);
+    CHECK(playIntoNextRound(shell, 9000) == 0);
+    CHECK(playIntoNextRound(shell, 9000) == 0);
     shell.press(Action::Back);
     shell.press(Action::Back);
+    shell.press(Action::Back);
+    REQUIRE(shell.application->videoSource() == nullptr);
+    CHECK(shell.youtube.requestsTo("/api/stats/playback").size() == 1);
+    int whole = 0;
+    std::string reports;
+    for (const auto& part : shell.youtube.requestsTo("/api/stats/watchtime")) {
+        reports += part.target + "\n";
+        const auto value = [&part](const char* key) {
+            const std::size_t at = part.target.find(key);
+            return at == std::string::npos ? -1.0 : std::atof(part.target.c_str() + at + 4);
+        };
+        // (its end is the sound's, a little after 4 s)
+        whole += value("&st=") >= 0 && value("&st=") < 1 && value("&et=") > 3 && value("&et=") < 4.2 ? 1 : 0;
+    }
+    CAPTURE(reports);
+    CHECK(whole == 2);
 }
 
 TEST_CASE("player: repeat once plays the video once more, then the button is off") {
     Shell shell;
+    shell.session.settings().autoplay = false;
     shell.session.repeat = app::RepeatMode::Once;
     playQueue(shell, 1, 0);
-    bool sawEnd = false;
-    bool again = false;
-    bool left = false;
-    for (int i = 0; i < 2500 && !left; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        shell.frames(1);
-        picture(shell);
-        sawEnd = sawEnd || barPosition(shell) >= kNearEnd;
-        if (sawEnd && !again && startedAgain(shell)) {
-            again = true;
-            CHECK(shell.session.repeat == app::RepeatMode::Once);  // the "1" stays through the replay
-            shell.press(Action::Confirm);  // on the video: plays
-        }
-        left = shell.application->videoSource() == nullptr;
-    }
-    CHECK(again);
-    CHECK(left);  // after the second end the player ends as usual
+    CHECK(playIntoNextRound(shell, 9000) == 0);
+    CHECK(shell.session.repeat == app::RepeatMode::Once);  // the "1" stays through the replay
+    const std::size_t before = mediaRequests(shell);
+    playFor(shell, 9000, [&] { return shell.application->videoSource() == nullptr; });
+    CHECK(shell.application->videoSource() == nullptr);  // after the second end the player ends as usual
+    CHECK(mediaRequests(shell) == before);
     CHECK(shell.session.repeat == app::RepeatMode::Off);
 }
 
@@ -2600,15 +2952,6 @@ bool playUntilLeft(Shell& shell, int limit) {
     return shell.application->videoSource() == nullptr;
 }
 
-// a card of the suggestions, the first one focused (the player's row first)
-void openSuggestions(Shell& shell) {
-    shell.press(Action::Down);
-    shell.press(Action::Down);
-    shell.press(Action::Down);
-    shell.frames(3);
-    REQUIRE(dynamic_cast<app::VideoCard*>(shell.application->focus().focused()) != nullptr);
-}
-
 const ui::IconButton* repeatButton(Shell& shell) {
     std::vector<ui::IconButton*> all;
     findViews<ui::IconButton>(*shell.application->top(), all);
@@ -2711,14 +3054,18 @@ TEST_CASE("player: the repeat of a list skips what the list does not play (lives
     shell.press(Action::Back);
 }
 
-TEST_CASE("player: a lone video with repeat endless asks for new addresses once its own expired") {
+TEST_CASE("player: a repeated video whose addresses expired asks for new ones, and plays again") {
     Shell shell;
     shell.youtube.servePlayableMedia();
-    std::string reply = shell.youtube.playerReply({137, 140});
-    for (std::size_t at = 0; (at = reply.find("?clen=", at)) != std::string::npos; at += 1) {
-        reply.replace(at, 1, "?expire=" + std::to_string(*shell.session.fixedClock + 3600) + "&");  // an hour on
-    }
-    shell.youtube.setPlayer("VISIONOS", reply);
+    const auto expiring = [&](std::int64_t expiry) {
+        std::string reply = shell.youtube.playerReply({137, 140});
+        for (std::size_t at = 0; (at = reply.find("?clen=", at)) != std::string::npos; at += 1) {
+            reply.replace(at, 1, "?expire=" + std::to_string(expiry) + "&");
+        }
+        return reply;
+    };
+    const std::int64_t opened = *shell.session.fixedClock;
+    shell.youtube.setPlayer("VISIONOS", expiring(opened + 3600));  // an hour on
     shell.session.settings().sponsorBlock = false;
     shell.session.repeat = app::RepeatMode::Endless;
     shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
@@ -2727,18 +3074,46 @@ TEST_CASE("player: a lone video with repeat endless asks for new addresses once 
     REQUIRE(picture(shell));
     shell.press(Action::Confirm);  // plays: the addresses still work
     REQUIRE(playerRequests(shell, "dQw4w9WgXcQ") == 1);
-    shell.session.fixedClock = *shell.session.fixedClock + 7200;  // the clip plays on past their time
-    bool asked = false;
-    for (int i = 0; i < 1500 && !asked; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        shell.frames(1);
-        picture(shell);
-        asked = playerRequests(shell, "dQw4w9WgXcQ") >= 2;
-    }
-    CHECK(asked);
-    CHECK(shell.application->videoSource() != nullptr);
-    shell.press(Action::Back);
-    shell.press(Action::Back);
+    shell.session.fixedClock = opened + 7200;  // the clip plays on past their time
+    shell.youtube.setPlayer("VISIONOS", expiring(opened + 90000));
+    playFor(shell, 9000, [&] { return playerRequests(shell, "dQw4w9WgXcQ") >= 2 && startedAgain(shell); });
+    CHECK(playerRequests(shell, "dQw4w9WgXcQ") == 2);
+    REQUIRE(startedAgain(shell));
+    shell.press(Action::Confirm);
+    CHECK(playIntoNextRound(shell, 9000) == 0);  // and the round after, from what is loaded
+    CHECK(playerRequests(shell, "dQw4w9WgXcQ") == 2);
+}
+
+TEST_CASE("player: a round that hardly plays ends the repeat, however long the one before it played") {
+    Shell shell;
+    shell.session.settings().autoplay = false;
+    shell.session.settings().speedPercent = 200;
+    shell.session.repeat = app::RepeatMode::Endless;
+    shell.youtube.setSegments({{0, 15}});  // a second is left of the 16
+    shell.youtube.serveMedia("media/long.mp4");
+    shell.youtube.setPlayer("VISIONOS", shell.youtube.playerReply({137, 140}));
+    shell.application->replace(app::makeTab(shell.session, app::Tab::Settings));
+    app::openVideo(shell.session, "dQw4w9WgXcQ");
+    shell.frames(10);
+    REQUIRE(picture(shell));
+    playFor(shell, 500);
+    shell.press(Action::L1);  // back into the sponsor, which then plays
+    playFor(shell, 500);
+    shell.press(Action::Down);
+    REQUIRE(barPosition(shell) < 6);
+    pressAnywhere(shell, "Play");
+    openSuggestions(shell);
+    playFor(shell, 6000, [&] { return barPosition(shell) > 9; });
+    REQUIRE(barPosition(shell) > 9);
+    shell.press(Action::Up);
+    shell.press(Action::Up);
+    shell.press(Action::R1);
+    openSuggestions(shell);
+    CHECK(playIntoNextRound(shell, 6000) == 0);
+    CHECK(shell.session.repeat == app::RepeatMode::Endless);
+    playFor(shell, 6000, [&] { return shell.application->videoSource() == nullptr; });
+    CHECK(shell.application->videoSource() == nullptr);  // the sponsor skipped, its last second is no round
+    CHECK(shell.session.repeat == app::RepeatMode::Off);
 }
 
 TEST_CASE("player: a video that ends without playing (SponsorBlock covers it all) is not repeated") {
@@ -2766,20 +3141,14 @@ TEST_CASE("player: after repeat once the next video is announced by its card, as
     playQueue(shell, 1, 0);
     picture(shell);
     CHECK_FALSE(shows(*shell.application, "Up next"));  // the first time round the video starts again: no card
-    bool replay = false;
+    CHECK(playIntoNextRound(shell, 9000) == 0);
     bool card = false;
     bool next = false;
-    for (int i = 0; i < 3000 && !next; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        shell.frames(1);
-        picture(shell);
-        if (startedAgain(shell)) {
-            replay = true;
-            shell.press(Action::Confirm);
-        }
-        card = card || (replay && shows(*shell.application, "Up next"));
+    playFor(shell, 9000, [&] {
+        card = card || shows(*shell.application, "Up next");
         next = playerRequests(shell, "jICmkF585LA") > 0;
-    }
+        return next;
+    });
     CHECK(card);  // the replay's last lap announces the queue's video
     CHECK(next);
     shell.press(Action::Back);
@@ -2837,17 +3206,8 @@ TEST_CASE("player: a list whose only playable video is the one playing repeats i
     shell.frames(10);
     REQUIRE(picture(shell));
     shell.press(Action::Confirm);  // on the video: plays
-    int ends = 0;
-    for (int i = 0; i < 3000 && ends < 2; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        shell.frames(1);
-        picture(shell);
-        if (startedAgain(shell)) {  // an end, and the video from its start
-            ++ends;
-            shell.press(Action::Confirm);
-        }
-    }
-    CHECK(ends == 2);
+    CHECK(playIntoNextRound(shell, 9000) == 0);
+    CHECK(playIntoNextRound(shell, 9000) == 0);
     CHECK(playerRequests(shell, "dQw4w9WgXcQ") == 1);
     CHECK(shell.youtube.requestsTo("/youtubei/v1/player").size() == 1);
     CHECK(shell.session.repeat == app::RepeatMode::Endless);

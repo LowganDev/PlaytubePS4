@@ -30,7 +30,9 @@ struct Engine::Impl {
     bool diskCache = false;   // what is read ahead is kept on the disk (EngineOptions::cacheDir)
     bool shownFirst = false;  // FirstFrame sent for the current file
     bool seeking = false;     // State::seeking, from mpv's events: a property read waits for its core, every frame
-    bool fileOver = false;    // played to its end: mpv has no position any more
+    bool fileOver = false;    // played to its end: no position any more
+    bool holdsEnd = false;    // mpv keeps the file open at its end (holdEnd)
+    bool atEnd = false;       // it was held there at the last look (drainEvents)
     static constexpr double kSilence = 0.5;
     // a subtitle asked for while paused at a place mpv does not play from yet: read then, it would show only once
     // play goes on (its address, "" none)
@@ -81,23 +83,51 @@ struct Engine::Impl {
         std::int64_t value = 0;
         return mpv_get_property(mpv, name, MPV_FORMAT_INT64, &value) >= 0 ? value : 0;
     }
-    // the demuxer read the file to its end ("eof-cached" of mpv's cache state)
-    bool loadedToEnd() const {
+    // what the demuxer holds of the file ("demuxer-cache-state"): parts, apart where a jump left something unread
+    struct Loaded {
+        int parts = 0;
+        bool start = false;  // the first one begins the file
+        bool end = false;    // the last one ends it
+        double until = -1;   // where the one being played ends (-1: nothing of it yet)
+        double last = 0;     // where the last one ends
+        bool whole() const { return parts == 1 && start && end; }
+        // the one being played ends the file (its end is given by decoding times, some pictures early)
+        bool toEnd() const { return end && until > last - 1; }
+    };
+    static double partEnd(const mpv_node& part) {
+        for (int i = 0; part.format == MPV_FORMAT_NODE_MAP && i < part.u.list->num; ++i) {
+            if (std::strcmp(part.u.list->keys[i], "end") == 0 && part.u.list->values[i].format == MPV_FORMAT_DOUBLE) {
+                return part.u.list->values[i].u.double_;
+            }
+        }
+        return 0;
+    }
+    Loaded loadedParts() const {
+        Loaded out;
         mpv_node state;
         if (mpv_get_property(mpv, "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) {
-            return false;
+            return out;
         }
-        bool end = false;
         if (state.format == MPV_FORMAT_NODE_MAP) {
             for (int i = 0; i < state.u.list->num; ++i) {
-                if (std::strcmp(state.u.list->keys[i], "eof-cached") == 0 &&
-                    state.u.list->values[i].format == MPV_FORMAT_FLAG) {
-                    end = state.u.list->values[i].u.flag != 0;
+                const char* key = state.u.list->keys[i];
+                const mpv_node& value = state.u.list->values[i];
+                if (value.format == MPV_FORMAT_FLAG && std::strcmp(key, "bof-cached") == 0) {
+                    out.start = value.u.flag != 0;
+                } else if (value.format == MPV_FORMAT_FLAG && std::strcmp(key, "eof-cached") == 0) {
+                    out.end = value.u.flag != 0;
+                } else if (value.format == MPV_FORMAT_DOUBLE && std::strcmp(key, "cache-end") == 0) {
+                    out.until = value.u.double_;
+                } else if (value.format == MPV_FORMAT_NODE_ARRAY && std::strcmp(key, "seekable-ranges") == 0) {
+                    out.parts = value.u.list->num;
+                    for (int part = 0; part < out.parts; ++part) {
+                        out.last = std::max(out.last, partEnd(value.u.list->values[part]));
+                    }
                 }
             }
         }
         mpv_free_node_contents(&state);
-        return end;
+        return out;
     }
     bool flag(const char* name) const {
         int value = 0;
@@ -332,6 +362,7 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions& options, std::functi
         // mpv starts the file again itself: a seek sent after the end would fail (the file is closed by then)
         setOption(mpv, "loop-file", "inf");
     }
+    setOption(mpv, "keep-open-pause", "no");  // (holdEnd)
     setOption(mpv, "hwdec", "no");
     setOption(mpv, "osd-level", "0");
     setOption(mpv, "cache", "yes");
@@ -488,6 +519,7 @@ void Engine::open(const std::string& givenUrl, double startSeconds, const std::s
     *impl_->readFailed = false;
     *impl_->soundFailed = false;
     impl_->fileOver = false;
+    impl_->atEnd = false;
     if (impl_->readRange && !playlist) {
         const std::lock_guard<std::mutex> lock(impl_->rangedMutex);
         impl_->ranged.clear();
@@ -523,6 +555,34 @@ void Engine::open(const std::string& givenUrl, double startSeconds, const std::s
     impl_->command({"loadfile", url.c_str(), "replace"});
 }
 
+void Engine::holdEnd(bool hold) {
+    if (hold) {
+        // mpv sends a file it holds to its end when a jump finds no picture: a cut would pass for the end. With the
+        // whole video there, every jump finds one. (mpv takes the place where a file stops coming for its end: that one
+        // is far from the length told, or the file has failed. It does not tell what it holds of the separate sound.)
+        const Impl::Loaded loaded = impl_->loadedParts();
+        hold = loaded.whole() && loaded.last > impl_->number("duration") - 10 && !*impl_->readFailed &&
+               !*impl_->soundFailed;
+    }
+    if (hold == impl_->holdsEnd) {
+        return;
+    }
+    impl_->holdsEnd = hold;
+    mpv_set_property_string(impl_->mpv, "keep-open", hold ? "yes" : "no");
+    // the end waits for the last sounds to be heard: the jump back would drop them (a file that closes plays them out).
+    // "weak" is mpv's default
+    mpv_set_property_string(impl_->mpv, "gapless-audio", hold ? "no" : "weak");
+}
+
+bool Engine::startAgain() {
+    if (!impl_->holdsEnd) {
+        return false;
+    }
+    // waited for: were the hold let go before mpv has the jump, the file would close ("repeat once" does it at once)
+    const char* back[] = {"seek", "0", "absolute", nullptr};
+    return mpv_command(impl_->mpv, back) >= 0;
+}
+
 void Engine::addSubtitle(const std::string& url, bool select) {
     if (!select) {  // only listed: it takes the place of none, and none takes its own
         impl_->command({"sub-add", url.c_str(), "auto"});
@@ -544,6 +604,7 @@ void Engine::setPaused(bool paused) {
 void Engine::seekTo(double seconds) {
     ++*impl_->jumps;
     impl_->silentFrom = -1;
+    impl_->atEnd = false;
     const std::string target = std::to_string(seconds);
     impl_->command({"seek", target.c_str(), "absolute"});
 }
@@ -576,14 +637,14 @@ void Engine::setSubtitleTrack(int mpvId) {
 
 Engine::State Engine::state() const {
     State s;
-    s.position = impl_->number("time-pos");
+    s.position = impl_->fileOver ? 0 : impl_->number("time-pos");
     s.duration = impl_->number("duration");
     s.paused = impl_->flag("pause");
     s.buffering = impl_->flag("paused-for-cache");
     s.seeking = impl_->seeking;
     s.soundPosition = impl_->number("audio-pts", -1);
-    s.loadedUntil = impl_->number("demuxer-cache-time");
-    s.loadedToEnd = impl_->diskCache && impl_->loadedToEnd();
+    s.loadedUntil = std::max(s.position, impl_->number("demuxer-cache-time"));  // (a jump may have nothing there yet)
+    s.loadedToEnd = impl_->diskCache && impl_->loadedParts().toEnd();
     s.subtitleTrack = static_cast<int>(impl_->integer("sid"));
     s.tracks = static_cast<int>(impl_->integer("track-list/count"));
     s.speed = impl_->number("speed");
@@ -641,8 +702,10 @@ std::vector<EngineEvent> Engine::drainEvents() {
             impl_->subtitleUnread = false;
             const auto* end = static_cast<mpv_event_end_file*>(event->data);
             if (end->reason == MPV_END_FILE_REASON_EOF) {
+                if (!impl_->fileOver) {  // (else told already, held there)
+                    impl_->pending.push_back(EngineEvent::EndOfFile);
+                }
                 impl_->fileOver = true;
-                impl_->pending.push_back(EngineEvent::EndOfFile);
             } else if (end->reason == MPV_END_FILE_REASON_ERROR) {
                 impl_->error = mpv_error_string(end->error);
                 PF_LOG_WARN("player: the file cannot be played: %s", impl_->error.c_str());
@@ -664,6 +727,15 @@ std::vector<EngineEvent> Engine::drainEvents() {
         }
         impl_->subtitleUnread = false;
     }
+    // Held at its end, mpv sends no event. Paused, the last picture stays and the end waits. Seen there twice in a row:
+    // a jump asked for just before may still be on its way
+    const bool atEnd =
+        impl_->holdsEnd && !impl_->fileOver && impl_->flag("eof-reached") && !impl_->flag("pause");
+    if (atEnd && impl_->atEnd) {
+        impl_->fileOver = true;
+        impl_->pending.push_back(EngineEvent::EndOfFile);
+    }
+    impl_->atEnd = atEnd;
     std::vector<EngineEvent> out;
     out.swap(impl_->pending);
     return out;

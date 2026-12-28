@@ -9,7 +9,7 @@
   "ui.edit": "편집",
   "ui.type_here": "여기에 입력",
   "ui.done": "완료",
-  "shell.error.unreachable": "YouTube에 연결할 수 없습니다. 본체의 인터넷 연결을 확인하세요.",
+  "shell.error.unreachable": "YouTube에 연결할 수 없습니다. 본체의 인터넷 연결을 확인하세요. 사용 중인 DNS가 YouTube를 차단하고 있을 수도 있습니다.",
   "shell.error.tls": "YouTube 보안 연결에 실패했습니다.",
   "shell.error.timeout": "YouTube의 응답 시간이 너무 깁니다.",
   "shell.error.generic": "YouTube가 응답하지 않았습니다. 잠시 후 다시 시도하세요.",

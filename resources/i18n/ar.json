@@ -9,7 +9,7 @@
   "ui.edit": "تعديل",
   "ui.type_here": "اكتب هنا",
   "ui.done": "تم",
-  "shell.error.unreachable": "تعذّر الوصول إلى YouTube. تحقّق من اتصال الجهاز بالإنترنت.",
+  "shell.error.unreachable": "تعذّر الوصول إلى YouTube. تحقّق من اتصال الجهاز بالإنترنت. قد يكون خادم DNS الذي تستخدمه يحجب YouTube أيضًا.",
   "shell.error.tls": "فشل الاتصال الآمن بـ YouTube.",
   "shell.error.timeout": "تأخّر YouTube كثيرًا في الرد.",
   "shell.error.generic": "لم يردّ YouTube. أعد المحاولة بعد قليل.",

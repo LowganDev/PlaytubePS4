@@ -9,7 +9,7 @@
   "ui.edit": "Изменить",
   "ui.type_here": "Введите текст",
   "ui.done": "Готово",
-  "shell.error.unreachable": "Не удаётся подключиться к YouTube. Проверьте подключение консоли к интернету.",
+  "shell.error.unreachable": "Не удаётся подключиться к YouTube. Проверьте подключение консоли к интернету. Возможно, используемый вами DNS блокирует YouTube.",
   "shell.error.tls": "Не удалось установить защищённое соединение с YouTube.",
   "shell.error.timeout": "YouTube слишком долго не отвечал.",
   "shell.error.generic": "YouTube не ответил. Повторите попытку чуть позже.",

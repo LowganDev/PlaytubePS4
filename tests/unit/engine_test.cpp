@@ -48,6 +48,7 @@ public:
                 events.push_back(event);
             }
             engine->renderIfDue(frame);
+            engine->holdEnd(hold);
             if (done()) {
                 return true;
             }
@@ -67,6 +68,7 @@ public:
     std::unique_ptr<player::Engine> engine;
     player::VideoFrame frame;
     std::vector<player::EngineEvent> events;
+    bool hold = false;  // holdEnd, asked at every turn as the player does
 
 private:
     std::mutex mutex_;
@@ -844,4 +846,314 @@ TEST_CASE("jumps inside what was read, once both files have failed: none is take
     CHECK(pump.engine->state().readFailed);
     CHECK(sound == 0);
     CHECK(picture == 0);
+}
+
+// ---- a file held at its end
+
+namespace {
+
+// `clip` as the picture's file and as the sound's, read by ranges that are counted, and held back while `closed`.
+struct CountedFiles {
+    explicit CountedFiles(const std::string& clip) : bytes(fileBytes(clip)) {}
+    const std::string bytes;
+    const std::string size = "&clen=" + std::to_string(bytes.size());
+    const std::string picture = "https://files.invalid/picture?itag=137" + size;
+    const std::string audio = "https://files.invalid/sound?itag=140" + size;
+    std::atomic<int> requests{0};
+    std::atomic<bool> closed{false};
+
+    player::EngineOptions options() {
+        player::EngineOptions options;
+        options.readRange = [this](const std::string&, std::int64_t first, std::int64_t last, std::string& out,
+                                   const core::CancelToken& cancel) {
+            ++requests;
+            while (closed && !cancel.cancelled()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            out = bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(last - first + 1));
+            return player::RangeRead::Done;
+        };
+        return options;
+    }
+};
+
+const std::string kLong = std::string(PLAYTUBE_TEST_FIXTURES) + "/media/long.mp4";
+
+// how many ends were told
+int ends(const Pump& pump) {
+    return static_cast<int>(std::count(pump.events.begin(), pump.events.end(), player::EngineEvent::EndOfFile));
+}
+
+}  // namespace
+
+TEST_CASE("a file held at its end plays again from what was read: speed and subtitle kept, nothing read again") {
+    CountedFiles files(kClip);
+    Pump pump(false, files.options());
+    REQUIRE(pump.engine != nullptr);
+    pump.hold = true;
+    pump.engine->setSpeed(2);
+    pump.engine->load(files.picture, 0, files.audio);
+    REQUIRE(pump.until(8000, [&] { return pump.saw(player::EngineEvent::FirstFrame); }));
+    pump.engine->addSubtitle(kSubtitle, true);
+    int read = 0;
+    for (int round = 1; round <= 3; ++round) {
+        CAPTURE(round);
+        REQUIRE(pump.until(8000, [&] { return ends(pump) == round; }));
+        const player::Engine::State end = pump.engine->state();
+        CHECK(end.position == 0);  // as a file closed at its end
+        CHECK(end.duration > 3.9);
+        read = round == 1 ? files.requests.load() : read;
+        if (round == 3) {
+            break;
+        }
+        CHECK(pump.engine->startAgain());
+        double least = 4;
+        CHECK(pump.until(4000, [&] {
+            least = std::min(least, pump.engine->state().position);
+            return pump.engine->state().position > 0.5;
+        }));
+        CHECK(least < 0.5);
+        CHECK(pump.engine->state().position < 3);
+        CHECK(pump.engine->state().speed == doctest::Approx(2));
+        CHECK(pump.engine->state().subtitleTrack == 1);
+    }
+    CHECK(files.requests == read);
+    // the hold let go there: the file closes, its end told already
+    pump.hold = false;
+    pump.until(500, [] { return false; });
+    CHECK_FALSE(pump.engine->startAgain());
+    CHECK(ends(pump) == 3);
+    CHECK(pump.engine->state().duration == 0);
+}
+
+TEST_CASE("the hold let go or taken on the way: the end told once, the file closed, or held with all its sound heard") {
+    CountedFiles files(kClip);
+    bool held = false;
+    SUBCASE("let go") {}
+    SUBCASE("taken") { held = true; }
+    CAPTURE(held);
+    Pump pump(false, files.options());
+    REQUIRE(pump.engine != nullptr);
+    pump.hold = !held;
+    pump.engine->load(files.picture, 0, files.audio);
+    REQUIRE(pump.until(8000, [&] { return pump.engine->state().position > 0.3; }));
+    pump.hold = held;
+    pump.engine->seekTo(2);
+    double heard = 0;
+    REQUIRE(pump.until(8000, [&] {
+        heard = std::max(heard, pump.engine->state().soundPosition);
+        return ends(pump) > 0;
+    }));
+    if (held) {
+        CHECK(heard > 3.8);  // (else a jump back drops the last 0.4 s, still in mpv's hands)
+    }
+    pump.until(300, [] { return false; });
+    CHECK(ends(pump) == 1);
+    CHECK((pump.engine->state().duration > 0) == held);
+    CHECK(pump.engine->startAgain() == held);
+}
+
+TEST_CASE("held at its end, a pause or a jump back that comes with it: the end waits, or is not told") {
+    bool jump = false;
+    SUBCASE("a pause") {}
+    SUBCASE("a jump back") { jump = true; }
+    CAPTURE(jump);
+    Pump pump;
+    REQUIRE(pump.engine != nullptr);
+    pump.hold = true;
+    pump.engine->load(kSquare, 0);  // 2 s, without a sound
+    REQUIRE(pump.until(8000, [&] {
+        return pump.saw(player::EngineEvent::FirstFrame) && pump.saw(player::EngineEvent::Seeked) &&
+               pump.engine->state().loadedUntil > 1.5;
+    }));
+    pump.until(100, [] { return false; });  // (held once loaded)
+    for (int i = 0; i < 250; ++i) {  // to its end, nothing asked meanwhile
+        pump.engine->renderIfDue(pump.frame);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(pump.engine->state().position > 1.8);
+    if (jump) {
+        CHECK(pump.engine->drainEvents().empty());  // seen there once: a jump may be on its way
+        pump.engine->seekTo(0.4);
+        CHECK(pump.engine->drainEvents().empty());
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        REQUIRE(pump.until(4000, [&] { return pump.engine->state().position > 0.6; }));
+        CHECK(pump.engine->state().position < 1.5);
+        CHECK(ends(pump) == 0);
+    } else {
+        pump.engine->setPaused(true);
+        pump.until(300, [] { return false; });
+        CHECK(ends(pump) == 0);
+        CHECK(pump.engine->state().position > 1.8);
+        pump.engine->setPaused(false);
+        CHECK(pump.until(2000, [&] { return ends(pump) == 1; }));
+    }
+}
+
+TEST_CASE("held at its end, a file whose picture or sound was refused on the way is not played again as it is") {
+    std::string refused = "picture";
+    SUBCASE("the picture") {}
+    SUBCASE("the sound") { refused = "sound"; }
+    CAPTURE(refused);
+    CountedFiles files(kLong);
+    player::EngineOptions options = files.options();
+    options.readRange = [&files, refused](const std::string& url, std::int64_t first, std::int64_t last,
+                                          std::string& out, const core::CancelToken&) {
+        const std::int64_t cut = static_cast<std::int64_t>(files.bytes.size()) * 9 / 10;  // some 14 s
+        if (url.find(refused) != std::string::npos && last >= cut) {
+            if (first >= cut) {
+                return player::RangeRead::Refused;
+            }
+            last = cut - 1;
+        }
+        out = files.bytes.substr(static_cast<std::size_t>(first), static_cast<std::size_t>(last - first + 1));
+        return player::RangeRead::Done;
+    };
+    Pump pump(false, options);
+    REQUIRE(pump.engine != nullptr);
+    pump.hold = true;
+    pump.engine->load(files.picture, 0, files.audio);
+    REQUIRE(pump.until(8000, [&] { return pump.engine->state().position > 0.3; }));
+    pump.engine->seekTo(12);
+    REQUIRE(pump.until(8000, [&] { return ends(pump) == 1; }));
+    const player::Engine::State state = pump.engine->state();
+    CHECK(state.readFailed == (refused == "picture"));
+    CHECK(state.soundEnded == (refused == "sound"));
+    CHECK_FALSE(pump.engine->startAgain());
+}
+
+TEST_CASE("not loaded whole, a file is not held: it closes at its end, or where a jump finds nothing") {
+    CountedFiles files(kLong);  // 16 s
+    std::atomic<bool> refused{false};
+    player::EngineOptions options = files.options();
+    const player::RangeReader read = options.readRange;
+    options.readRange = [read, &refused](const std::string& url, std::int64_t first, std::int64_t last,
+                                         std::string& out, const core::CancelToken& cancel) {
+        return refused ? player::RangeRead::Refused : read(url, first, last, out, cancel);
+    };
+    Pump pump(false, options);
+    REQUIRE(pump.engine != nullptr);
+    pump.hold = true;
+    char name[] = "/tmp/playtube-engine-short-XXXXXX";
+    REQUIRE(mkdtemp(name) != nullptr);
+    const std::string shortFile = std::string(name) + "/short.mp4";
+    double target = 0;
+    SUBCASE("opened on its way, played to its end") { pump.engine->load(files.picture, 13, files.audio); }
+    SUBCASE("opened on its way, a jump before that place, refused") {
+        target = 2;
+        pump.engine->load(files.picture, 13, files.audio);
+    }
+    SUBCASE("a file read without ranges that stops coming, a jump past that place") {
+        target = 14;
+        std::ofstream(shortFile, std::ios::binary) << files.bytes.substr(0, files.bytes.size() / 3);
+        pump.engine->load(shortFile, 0);
+    }
+    double furthest = 0;
+    CAPTURE(target);
+    REQUIRE(pump.until(8000, [&] { return pump.engine->state().position > 0.3 && !pump.engine->state().seeking; }));
+    pump.until(200, [] { return false; });
+    const double from = pump.engine->state().position;
+    if (target > 0) {
+        refused = true;
+        pump.engine->seekTo(target);
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));  // a slow frame: mpv alone meanwhile
+        furthest = pump.engine->state().position;
+    }
+    CHECK(pump.until(6000, [&] {
+        furthest = std::max(furthest, pump.engine->state().position);
+        return ends(pump) == 1;
+    }));
+    if (target > 0) {
+        CHECK(furthest <= std::max(from, target) + 0.5);  // (held, mpv would send it to its end)
+    }
+    CHECK(pump.engine->state().duration == 0);  // closed
+    CHECK_FALSE(pump.engine->startAgain());
+    unlink(shortFile.c_str());
+    CHECK(rmdir(name) == 0);
+}
+
+TEST_CASE("held at its end, the hold let go right after the jump back: played again, then closed at its end") {
+    CountedFiles files(kClip);
+    Pump pump(false, files.options());
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->setSpeed(2);
+    pump.hold = true;
+    pump.engine->load(files.picture, 0, files.audio);
+    REQUIRE(pump.until(8000, [&] { return ends(pump) == 1; }));
+    REQUIRE(pump.engine->startAgain());
+    pump.hold = false;
+    pump.engine->holdEnd(false);
+    CHECK(pump.until(4000, [&] { return pump.engine->state().position > 0.5; }));
+    CHECK(ends(pump) == 1);
+    CHECK(pump.until(4000, [&] { return ends(pump) == 2; }));
+    pump.until(300, [] { return false; });
+    CHECK(pump.engine->state().duration == 0);  // closed
+}
+
+// ---- what is told of the loaded part
+
+TEST_CASE("a jump to a place not loaded yet: what is loaded is told from there, never as nothing") {
+    CountedFiles files(kLong);
+    Pump pump(false, files.options());
+    REQUIRE(pump.engine != nullptr);
+    pump.engine->setPaused(true);
+    pump.engine->load(files.picture, 11, files.audio);
+    REQUIRE(pump.until(8000, [&] { return pump.saw(player::EngineEvent::Seeked) && pump.frame.serial > 0; }));
+    pump.until(200, [] { return false; });
+    CHECK(pump.engine->state().loadedUntil > 15);
+    files.closed = true;
+    pump.events.clear();
+    pump.engine->seekTo(4);
+    REQUIRE(pump.until(2000, [&] { return pump.engine->state().seeking; }));
+    int looks = 0;
+    int wrong = 0;
+    const auto look = [&] {
+        const player::Engine::State state = pump.engine->state();
+        ++looks;
+        wrong += state.loadedUntil < 3 || state.loadedUntil < state.position - 1.1 ? 1 : 0;  // (a second a key picture)
+        return false;
+    };
+    pump.until(500, look);
+    CHECK_FALSE(pump.saw(player::EngineEvent::Seeked));  // nothing came
+    files.closed = false;
+    CHECK(pump.until(4000, [&] { return look() || pump.saw(player::EngineEvent::Seeked); }));
+    CHECK(looks > 10);
+    CHECK(wrong == 0);
+}
+
+TEST_CASE("a jump back before the place the file was opened at: not loaded to its end until what lies between is" *
+          doctest::skip(PLAYTUBE_SKIP_DISK_CACHE_TEST != 0)) {
+    char name[] = "/tmp/playtube-engine-cache-XXXXXX";
+    REQUIRE(mkdtemp(name) != nullptr);
+    CountedFiles files(kLong);
+    player::EngineOptions options = files.options();
+    options.cacheDir = name;
+    options.cacheSeconds = 3600;
+    {
+        Pump pump(false, options);
+        REQUIRE(pump.engine != nullptr);
+        pump.engine->setPaused(true);
+        pump.engine->load(files.picture, 11, files.audio);
+        REQUIRE(pump.until(8000, [&] { return pump.engine->state().loadedToEnd && !pump.engine->state().seeking; }));
+        files.closed = true;
+        pump.engine->seekTo(2);
+        REQUIRE(pump.until(2000, [&] { return pump.engine->state().seeking; }));
+        int told = 0;
+        pump.until(500, [&] {
+            told += pump.engine->state().loadedToEnd ? 1 : 0;
+            return false;
+        });
+        CHECK(told == 0);
+        files.closed = false;
+        CHECK(pump.until(4000, [&] { return pump.engine->state().loadedToEnd; }));
+        CHECK(pump.engine->state().loadedUntil > 15);
+        pump.engine->seekTo(14);  // and it stays so for any jump inside
+        bool stays = true;
+        pump.until(700, [&] {
+            stays = stays && pump.engine->state().loadedToEnd;
+            return false;
+        });
+        CHECK(stays);
+    }
+    CHECK(rmdir(name) == 0);
 }

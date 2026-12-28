@@ -22,6 +22,11 @@ Generated, no third-party content.
       ffmpeg -f lavfi -i testsrc2=size=320x180:rate=1 -f lavfi -i sine=f=330:sample_rate=48000 -t 6 -c:v libx264 \
           -pix_fmt yuv420p -g 2 -c:a aac -b:a 32k -movflags +faststart slow.mp4
 
+- `minute.mp4`: 64 s, 64x36, 5 fps, with sound: long enough to be resumed on the way (past 30 s):
+
+      ffmpeg -f lavfi -i testsrc=size=64x36:rate=5 -f lavfi -i sine=f=330:sample_rate=16000 -t 64 -c:v libx264 \
+          -pix_fmt yuv420p -g 25 -crf 35 -c:a aac -b:a 8k -movflags +faststart minute.mp4
+
 - `one.vtt`: one WebVTT cue ("Bonjour", 0-3 s).
 - `tone.mp3`: 1.5 s stereo 440 Hz tone, the music tests' track:
 

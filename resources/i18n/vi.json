@@ -9,7 +9,7 @@
   "ui.edit": "Chỉnh sửa",
   "ui.type_here": "Nhập tại đây",
   "ui.done": "Xong",
-  "shell.error.unreachable": "Không thể kết nối YouTube. Hãy kiểm tra kết nối Internet của máy.",
+  "shell.error.unreachable": "Không thể kết nối YouTube. Hãy kiểm tra kết nối Internet của máy. DNS bạn đang dùng cũng có thể đang chặn YouTube.",
   "shell.error.tls": "Kết nối bảo mật tới YouTube không thành công.",
   "shell.error.timeout": "YouTube phản hồi quá lâu.",
   "shell.error.generic": "YouTube không phản hồi. Hãy thử lại sau giây lát.",
